@@ -1,0 +1,215 @@
+{
+  "name": "Folio — Daily Gemini Research & Canvas HTML (3x/day)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Folio Daily Research & Canvas (24/7)\nChạy tự động **3 lần/ngày (08:00, 14:00, 20:00 giờ VN)**.\n\n### Cài đặt 1 lần:\n1. Tạo 2 **Header Auth** credentials trong n8n:\n   - **Folio API Key**: Name = `Authorization`, Value = `Bearer folio_...`\n   - **Gemini API Key**: Name = `x-goog-api-key`, Value = `AIza...` (từ aistudio.google.com)\n2. Gắn 2 credentials tương ứng vào các node HTTP Request.\n3. Bấm **Execute Workflow** để test 1 lượt, sau đó bật **Active**!",
+        "height": 230,
+        "width": 440,
+        "color": 4
+      },
+      "id": "sticky-setup",
+      "name": "Setup Guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -120,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8,14,20 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule 8h / 14h / 20h VN",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -100,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://folio.129.80.143.125.sslip.io/api/documents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "fetch-docs",
+      "name": "Folio: List Existing Docs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        140,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://folio.129.80.143.125.sslip.io/api/folders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "fetch-folders",
+      "name": "Folio: List Folders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        140,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "id": "merge-context",
+      "name": "Merge Folio Context",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        380,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const docs = $input.first().json.documents || [];\nconst folders = $input.first().json.folders || [];\n\nconst existingTitles = docs.map((d, i) => `${i + 1}. ${d.title}`).join('\\n');\nconst folderList = folders.map((f) => `- ${f.name} (id: ${f.id}${f.parentId ? `, parentId: ${f.parentId}` : ''})`).join('\\n');\n\nconst prompt = `Bạn là chuyên gia nghiên cứu thị trường Etsy POD, thương mại điện tử Mỹ (Shopify US) và chiến lược sáng tạo nội dung AI.\n\nDANH SÁCH TÀI LIỆU ĐÃ CÓ TRONG FOLIO (TUYỆT ĐỐI KHÔNG CHỌN TRÙNG CHỦ ĐỀ):\n${existingTitles || '(Chưa có tài liệu nào)'}\n\nDANH SÁCH THƯ MỤC TRONG FOLIO:\n${folderList || '(Chưa có thư mục)'}\n\nNHIỆM VỤ:\n1. Dùng Google Search tìm kiếm dữ liệu thực tế mới nhất 2026-2027 và chọn ĐÚNG 1 CHỦ ĐỀ MỚI HOÀN TOÀN (không trùng bất kỳ tài liệu nào ở trên), xoay vòng giữa:\n   - Ngách siêu hẹp Etsy POD (micro-niche giao thoa, quà cá nhân hóa, lễ hội sắp tới)\n   - Chiến lược SEO Etsy, listing, mockup, chuyển đổi CRO, quảng cáo Etsy Ads\n   - Chiến lược Video AI / Instagram Reels / Shopify US marketing (TACTA)\n   - Quy trình AI thiết kế & tự động hóa cho POD/e-commerce\n2. Thiết kế 1 file HTML5 hoàn chỉnh chuẩn Gemini Canvas bằng tiếng Việt (giữ nguyên thuật ngữ/từ khóa tiếng Anh khi cần):\n   - Bắt đầu bằng <!DOCTYPE html>, nhúng Tailwind CSS CDN (https://cdn.tailwindcss.com), Chart.js CDN (https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js) với ít nhất 1 biểu đồ trực quan có số liệu thật, và Google Fonts Plus Jakarta Sans.\n   - Giao diện sáng sạch, hiện đại, có 4 KPI card đầu trang, ít nhất 3 tab chuyển đổi mượt, bảng từ khóa/ý tưởng có nút Copy 1-click kèm toast thông báo, và checklist hành động cụ thể.\n\nCHỈ TRẢ VỀ DUY NHẤT 1 OBJECT JSON HỢP LỆ (không bọc markdown \\`\\`\\`), đúng cấu trúc sau:\n{\n  \"title\": \"Tiêu đề ngắn gọn, rõ ràng bằng tiếng Việt\",\n  \"folderId\": \"chọn 1 folderId phù hợp nhất từ danh sách thư mục trên (hoặc null)\",\n  \"tagNames\": [\"tag1\", \"tag2\", \"tag3\", \"auto-research\"],\n  \"htmlContent\": \"<!DOCTYPE html>...toàn bộ mã HTML hoàn chỉnh...\"\n}`;\n\nreturn [{ json: { prompt } }];"
+      },
+      "id": "build-prompt",
+      "name": "Build Anti-Duplicate Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [\n    {\n      \"role\": \"user\",\n      \"parts\": [\n        { \"text\": {{ JSON.stringify($json.prompt) }} }\n      ]\n    }\n  ],\n  \"tools\": [\n    { \"google_search\": {} }\n  ],\n  \"generationConfig\": {\n    \"temperature\": 0.7,\n    \"maxOutputTokens\": 16384\n  }\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "gemini-research",
+      "name": "Gemini 2.5 + Google Search Grounding",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        840,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json;\nconst parts = res?.candidates?.[0]?.content?.parts || [];\nconst rawText = parts.map((p) => p.text || '').join('\\n').trim();\n\nif (!rawText) {\n  throw new Error('Gemini returned empty response');\n}\n\n// Strip optional ```json ... ``` wrapper\nlet cleaned = rawText.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n\n// Locate outer JSON object\nconst firstBrace = cleaned.indexOf('{');\nconst lastBrace = cleaned.lastIndexOf('}');\nif (firstBrace === -1 || lastBrace === -1) {\n  throw new Error('Could not find JSON object in Gemini response');\n}\n\nconst parsed = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));\n\nif (!parsed.htmlContent || !parsed.htmlContent.includes('<html')) {\n  throw new Error('Missing valid htmlContent in Gemini output');\n}\n\nconst tags = Array.isArray(parsed.tagNames) ? parsed.tagNames : ['auto-research'];\nif (!tags.includes('auto-research')) tags.push('auto-research');\n\nreturn [{\n  json: {\n    title: parsed.title || 'Auto Research Report',\n    folderId: parsed.folderId || null,\n    tagNames: tags,\n    htmlContent: parsed.htmlContent,\n    allowExternalNetwork: true\n  }\n}];"
+      },
+      "id": "parse-output",
+      "name": "Parse & Validate Canvas HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://folio.129.80.143.125.sslip.io/api/documents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "save-to-folio",
+      "name": "Folio: Save Canvas Document",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        60
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule 8h / 14h / 20h VN": {
+      "main": [
+        [
+          { "node": "Folio: List Existing Docs", "type": "main", "index": 0 },
+          { "node": "Folio: List Folders", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Folio: List Existing Docs": {
+      "main": [
+        [
+          { "node": "Merge Folio Context", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Folio: List Folders": {
+      "main": [
+        [
+          { "node": "Merge Folio Context", "type": "main", "index": 1 }
+        ]
+      ]
+    },
+    "Merge Folio Context": {
+      "main": [
+        [
+          { "node": "Build Anti-Duplicate Prompt", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Build Anti-Duplicate Prompt": {
+      "main": [
+        [
+          { "node": "Gemini 2.5 + Google Search Grounding", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Gemini 2.5 + Google Search Grounding": {
+      "main": [
+        [
+          { "node": "Parse & Validate Canvas HTML", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Parse & Validate Canvas HTML": {
+      "main": [
+        [
+          { "node": "Folio: Save Canvas Document", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh"
+  },
+  "pinData": {}
+}
