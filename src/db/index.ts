@@ -132,6 +132,13 @@ function initializeDatabase(sqlite: Database.Database) {
     CREATE INDEX IF NOT EXISTS doc_versions_doc_idx ON document_versions(document_id);
     CREATE INDEX IF NOT EXISTS doc_versions_created_idx ON document_versions(created_at);
 
+    CREATE TABLE IF NOT EXISTS ai_settings (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      gemini_api_key TEXT,
+      gemini_model TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite',
+      updated_at INTEGER NOT NULL
+    );
+
     CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
       document_id UNINDEXED,
       workspace_id UNINDEXED,

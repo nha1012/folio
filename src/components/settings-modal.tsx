@@ -14,6 +14,7 @@ import {
   Moon,
   Plus,
   Settings,
+  Sparkles,
   Sun,
   Trash2,
   Upload,
@@ -34,6 +35,7 @@ import type { ApiKeyDTO, UserDTO, WorkspaceDTO } from "@/lib/types";
 interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  initialTab?: "general" | "ai" | "api" | "backup";
   user: UserDTO;
   workspace: WorkspaceDTO | null;
   onWorkspaceUpdated: (ws: WorkspaceDTO) => void;
@@ -44,6 +46,7 @@ interface SettingsModalProps {
 export function SettingsModal({
   open,
   onOpenChange,
+  initialTab = "general",
   user,
   workspace,
   onWorkspaceUpdated,
@@ -51,7 +54,16 @@ export function SettingsModal({
   onLogout,
 }: SettingsModalProps) {
   const { theme, setTheme } = useTheme();
-  const [tab, setTab] = React.useState<"general" | "api" | "backup">("general");
+  const [tab, setTab] = React.useState<"general" | "ai" | "api" | "backup">(initialTab);
+
+  // AI settings
+  const [aiHasKey, setAiHasKey] = React.useState(false);
+  const [aiKeyPreview, setAiKeyPreview] = React.useState<string | null>(null);
+  const [aiSource, setAiSource] = React.useState<"user" | "env" | "none">("none");
+  const [aiModel, setAiModel] = React.useState("gemini-3.5-flash-lite");
+  const [aiKeyInput, setAiKeyInput] = React.useState("");
+  const [savingAi, setSavingAi] = React.useState(false);
+  const [aiSavedMsg, setAiSavedMsg] = React.useState<string | null>(null);
 
   // Workspace settings
   const [wsNameDraft, setWsNameDraft] = React.useState<string | null>(null);
@@ -95,6 +107,72 @@ export function SettingsModal({
       cancelled = true;
     };
   }, [open, tab]);
+
+  React.useEffect(() => {
+    if (!open || tab !== "ai") return;
+    let cancelled = false;
+    fetch("/api/ai/settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setAiHasKey(Boolean(data.hasKey));
+          setAiKeyPreview(data.keyPreview || null);
+          setAiSource(data.source || "none");
+          setAiModel(data.model || "gemini-3.5-flash-lite");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, tab]);
+
+  const handleSaveAi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAi(true);
+    setAiSavedMsg(null);
+    try {
+      const res = await fetch("/api/ai/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          geminiApiKey: aiKeyInput.trim() || undefined,
+          geminiModel: aiModel,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAiHasKey(Boolean(data.hasKey));
+        setAiKeyPreview(data.keyPreview || null);
+        setAiSource(data.source || "none");
+        setAiModel(data.model);
+        setAiKeyInput("");
+        setAiSavedMsg("Saved AI settings.");
+      }
+    } finally {
+      setSavingAi(false);
+    }
+  };
+
+  const handleClearAiKey = async () => {
+    setSavingAi(true);
+    setAiSavedMsg(null);
+    try {
+      const res = await fetch("/api/ai/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clearApiKey: true }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAiHasKey(Boolean(data.hasKey));
+        setAiKeyPreview(data.keyPreview || null);
+        setAiSource(data.source || "none");
+        setAiSavedMsg("Removed saved API key.");
+      }
+    } finally {
+      setSavingAi(false);
+    }
+  };
 
   const handleSaveWorkspace = async () => {
     if (!workspace || !wsName.trim()) return;
@@ -192,6 +270,7 @@ export function SettingsModal({
             {(
               [
                 ["general", "General", Settings],
+                ["ai", "AI Assistant", Sparkles],
                 ["api", "API & n8n", Key],
                 ["backup", "Backup", Database],
               ] as const
@@ -306,6 +385,99 @@ export function SettingsModal({
                   </div>
                 )}
               </div>
+            )}
+
+            {tab === "ai" && (
+              <form onSubmit={handleSaveAi} className="space-y-4">
+                <div>
+                  <h3 className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                    Gemini AI Assistant
+                  </h3>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                    Stored securely on your Folio server and never exposed to client HTML previews. Get a free key at{" "}
+                    <a
+                      href="https://aistudio.google.com/apikey"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[var(--accent)] hover:underline"
+                    >
+                      aistudio.google.com/apikey
+                    </a>
+                    .
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[12px] font-medium text-[var(--text-primary)]">
+                      Gemini API Key
+                    </label>
+                    {aiHasKey && (
+                      <span className="font-mono text-[11px] text-emerald-500">
+                        {aiSource === "env" ? "Configured via env" : aiKeyPreview}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="password"
+                      value={aiKeyInput}
+                      onChange={(e) => setAiKeyInput(e.target.value)}
+                      placeholder={
+                        aiHasKey
+                          ? "Enter new key to replace existing..."
+                          : "AIza..."
+                      }
+                    />
+                    {aiSource === "user" && (
+                      <Button
+                        type="button"
+                        size="md"
+                        variant="danger-ghost"
+                        disabled={savingAi}
+                        onClick={handleClearAiKey}
+                        title="Remove saved key"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-4">
+                  <label className="text-[12px] font-medium text-[var(--text-primary)]">
+                    Model
+                  </label>
+                  <select
+                    value={aiModel}
+                    onChange={(e) => setAiModel(e.target.value)}
+                    className="h-8 w-full rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-input)] px-2.5 text-[12.5px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    <option value="gemini-3.5-flash-lite">
+                      gemini-3.5-flash-lite (Fast, free-tier friendly)
+                    </option>
+                    <option value="gemini-3.5-flash">
+                      gemini-3.5-flash (Balanced)
+                    </option>
+                    <option value="gemini-3.5-pro">
+                      gemini-3.5-pro (Best HTML &amp; reasoning)
+                    </option>
+                    <option value="gemini-2.5-pro">
+                      gemini-2.5-pro
+                    </option>
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-between pt-2">
+                  <span className="text-[12px] text-emerald-500">
+                    {aiSavedMsg || ""}
+                  </span>
+                  <Button type="submit" variant="default" size="sm" disabled={savingAi}>
+                    {savingAi && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Save AI settings
+                  </Button>
+                </div>
+              </form>
             )}
 
             {tab === "api" && (

@@ -62,6 +62,7 @@ export function FolioApp() {
   const [importOpen, setImportOpen] = React.useState(false);
   const [commandOpen, setCommandOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [settingsTab, setSettingsTab] = React.useState<"general" | "ai" | "api" | "backup">("general");
   const [promptState, setPromptState] = React.useState<PromptState>(null);
 
   const activeWorkspace = React.useMemo(
@@ -465,7 +466,10 @@ export function FolioApp() {
           onOpenSearch={() => setCommandOpen(true)}
           onNewDocument={(folderId) => createBlankDocument(folderId)}
           onOpenImport={() => setImportOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => {
+            setSettingsTab("general");
+            setSettingsOpen(true);
+          }}
           onCreateFolder={(parentId) =>
             setPromptState({ type: "create-folder", parentId })
           }
@@ -509,6 +513,10 @@ export function FolioApp() {
             onDeleteDocument={(d) => handleDeleteDocument(d, false)}
             onArchiveDocument={handleArchiveDocument}
             onCreateTag={handleCreateTag}
+            onOpenAiSettings={() => {
+              setSettingsTab("ai");
+              setSettingsOpen(true);
+            }}
           />
         ) : (
           <DocumentLibrary
@@ -578,12 +586,17 @@ export function FolioApp() {
             setPromptState({ type: "create-folder", parentId: null })
           }
           onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => {
+            setSettingsTab("general");
+            setSettingsOpen(true);
+          }}
         />
 
         <SettingsModal
+          key={`settings-${settingsTab}-${settingsOpen ? "open" : "closed"}`}
           open={settingsOpen}
           onOpenChange={setSettingsOpen}
+          initialTab={settingsTab}
           user={user}
           workspace={activeWorkspace}
           onWorkspaceUpdated={(ws) => {

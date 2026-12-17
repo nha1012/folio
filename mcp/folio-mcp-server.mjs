@@ -382,7 +382,8 @@ async function callTool(name, args = {}) {
         `/api/documents/${encodeURIComponent(args.id)}`
       );
       if (!args.includeHtml && data?.document) {
-        const { htmlContent: _omit, ...summary } = data.document;
+        const summary = { ...data.document };
+        delete summary.htmlContent;
         return { document: summary };
       }
       return data;

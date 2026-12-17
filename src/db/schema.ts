@@ -163,3 +163,12 @@ export const documentVersions = sqliteTable(
     index("doc_versions_created_idx").on(table.createdAt),
   ]
 );
+
+export const aiSettings = sqliteTable("ai_settings", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  geminiApiKey: text("gemini_api_key"),
+  geminiModel: text("gemini_model").notNull().default("gemini-3.5-flash-lite"),
+  updatedAt: integer("updated_at").notNull(),
+});

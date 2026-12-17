@@ -27,6 +27,7 @@ import {
   Search,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Star,
   Tablet,
   Tag,
@@ -55,6 +56,7 @@ import {
   MonacoHtmlEditor,
   type MonacoEditorHandle,
 } from "@/components/monaco-html-editor";
+import { AiAssistantPanel } from "@/components/ai-assistant-panel";
 import { cn, formatBytes, formatRelativeDate } from "@/lib/utils";
 import { detectExternalResources } from "@/lib/preview-security";
 import type {
@@ -81,6 +83,7 @@ interface DocumentWorkspaceProps {
   onDeleteDocument: (doc: DocumentDetailDTO) => void;
   onArchiveDocument: (doc: DocumentDetailDTO, archive: boolean) => void;
   onCreateTag: (name: string) => Promise<TagDTO | null>;
+  onOpenAiSettings: () => void;
 }
 
 export function DocumentWorkspace({
@@ -97,10 +100,12 @@ export function DocumentWorkspace({
   onDeleteDocument,
   onArchiveDocument,
   onCreateTag,
+  onOpenAiSettings,
 }: DocumentWorkspaceProps) {
   const [mode, setMode] = React.useState<WorkspaceViewMode>("preview");
   const [viewport, setViewport] = React.useState<ViewportMode>("desktop");
   const [fullscreen, setFullscreen] = React.useState(false);
+  const [aiOpen, setAiOpen] = React.useState(false);
 
   const [title, setTitle] = React.useState(doc.title);
   const [editingTitle, setEditingTitle] = React.useState(false);
@@ -127,11 +132,14 @@ export function DocumentWorkspace({
   const [restoringVersion, setRestoringVersion] = React.useState(false);
   const [newTagInput, setNewTagInput] = React.useState("");
 
-  // Escape exits fullscreen
+  // Escape exits fullscreen; Cmd/Ctrl+J toggles AI Assistant
   React.useEffect(() => {
-    if (!fullscreen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setFullscreen(false);
+      if (e.key === "Escape" && fullscreen) setFullscreen(false);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setAiOpen((o) => !o);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -470,6 +478,22 @@ export function DocumentWorkspace({
             </div>
           )}
 
+          {/* AI Assistant toggle */}
+          <button
+            type="button"
+            onClick={() => setAiOpen((o) => !o)}
+            title="AI Assistant (⌘J)"
+            className={cn(
+              "flex h-7 items-center gap-1 rounded-[6px] border px-2 text-[11.5px] font-medium transition-colors cursor-pointer",
+              aiOpen
+                ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                : "border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            )}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">AI</span>
+          </button>
+
           {/* External network policy toggle */}
           <button
             type="button"
@@ -688,8 +712,9 @@ export function DocumentWorkspace({
         </div>
       )}
 
-      {/* Main Content Area */}
-      <div className="min-h-0 flex-1 overflow-hidden">
+      {/* Main Content Area + Optional AI Assistant Panel */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="min-w-0 flex-1 overflow-hidden">
         {mode === "preview" && (
           <HtmlPreviewFrame
             htmlContent={html}
@@ -885,6 +910,29 @@ export function DocumentWorkspace({
               )}
             </div>
           </div>
+        )}
+        </div>
+
+        {aiOpen && (
+          <AiAssistantPanel
+            documentId={doc.id}
+            documentTitle={doc.title}
+            currentHtml={html}
+            onClose={() => setAiOpen(false)}
+            onOpenSettings={onOpenAiSettings}
+            onApplyHtml={async (nextHtml) => {
+              await persistPatch(
+                { htmlContent: html, createVersion: true, versionNote: "Before AI edit" },
+                { silent: true }
+              );
+              setHtml(nextHtml);
+              await persistPatch({
+                htmlContent: nextHtml,
+                createVersion: true,
+                versionNote: "AI Assistant edit",
+              });
+            }}
+          />
         )}
       </div>
     </div>
