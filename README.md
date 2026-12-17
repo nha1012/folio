@@ -44,3 +44,23 @@ curl -X POST http://localhost:3000/api/documents \
 curl "http://localhost:3000/api/search?q=Weekly" \
   -H "Authorization: Bearer folio_xxx"
 ```
+
+## Local MCP Server (stdio)
+
+Connect AI agents (Antigravity, Claude Desktop, Cursor, etc.) to organize folders, tags, and HTML notes via [mcp/folio-mcp-server.mjs](mcp/folio-mcp-server.mjs):
+
+```json
+{
+  "mcpServers": {
+    "folio": {
+      "command": "node",
+      "args": ["/absolute/path/to/folio/mcp/folio-mcp-server.mjs"],
+      "env": {
+        "FOLIO_URL": "https://folio.129.80.143.125.sslip.io",
+        "FOLIO_API_KEY": "folio_your_api_key_here"
+      }
+    }
+  }
+}
+```
+
