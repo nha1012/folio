@@ -115,6 +115,7 @@ export async function GET(req: Request) {
       workspaceId: documents.workspaceId,
       folderId: documents.folderId,
       title: documents.title,
+      plainText: documents.plainText,
       ...(includeHtml ? { htmlContent: documents.htmlContent } : {}),
       isFavorite: documents.isFavorite,
       isArchived: documents.isArchived,
@@ -132,10 +133,18 @@ export async function GET(req: Request) {
 
   const tagsMap = await getTagsMapForDocuments(rows.map((r) => r.id));
 
-  const enriched = rows.map((row) => ({
-    ...row,
-    tags: tagsMap.get(row.id) ?? [],
-  }));
+  const enriched = rows.map(({ plainText, ...row }) => {
+    let cleaned = (plainText || "").trim();
+    if (cleaned.toLowerCase().startsWith(row.title.toLowerCase())) {
+      cleaned = cleaned.slice(row.title.length).replace(/^[\s•·\-—:|✓]+/, "").trim();
+    }
+    const excerpt = cleaned.length > 135 ? `${cleaned.slice(0, 135).trimEnd()}…` : cleaned;
+    return {
+      ...row,
+      excerpt,
+      tags: tagsMap.get(row.id) ?? [],
+    };
+  });
 
   return NextResponse.json({ documents: enriched });
 }

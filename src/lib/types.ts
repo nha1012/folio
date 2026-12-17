@@ -44,6 +44,7 @@ export interface DocumentSummaryDTO {
   createdAt: number;
   updatedAt: number;
   tags: TagDTO[];
+  excerpt?: string;
   snippet?: string;
 }
 

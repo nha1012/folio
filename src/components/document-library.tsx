@@ -5,11 +5,14 @@ import {
   Archive,
   ArchiveRestore,
   ArrowDownUp,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   FileCode2,
   Folder,
   FolderInput,
+  FolderTree,
   LayoutGrid,
   List,
   MoreHorizontal,
@@ -129,12 +132,32 @@ export function DocumentLibrary({
   const [quickFilter, setQuickFilter] = React.useState("");
   const [selectedTagId, setSelectedTagId] = React.useState<string | null>(null);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
+  const [groupByFolder, setGroupByFolder] = React.useState(true);
+  const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(
+    () => new Set()
+  );
 
   const folderMap = React.useMemo(() => {
     const map = new Map<string, FolderDTO>();
     for (const f of folders) map.set(f.id, f);
     return map;
   }, [folders]);
+
+  const getFolderPath = React.useCallback(
+    (folderId: string | null): string => {
+      if (!folderId) return "Uncategorized";
+      const parts: string[] = [];
+      let curr: FolderDTO | undefined = folderMap.get(folderId);
+      let guard = 0;
+      while (curr && guard < 10) {
+        parts.unshift(curr.name);
+        curr = curr.parentId ? folderMap.get(curr.parentId) : undefined;
+        guard++;
+      }
+      return parts.join(" / ") || "Uncategorized";
+    },
+    [folderMap]
+  );
 
   const filteredDocs = React.useMemo(() => {
     let list = documents;
@@ -201,6 +224,40 @@ export function DocumentLibrary({
   );
   const isTrash = filter.type === "trash";
   const isArchive = filter.type === "archive";
+
+  const groupedDocs = React.useMemo(() => {
+    if (!groupByFolder || viewMode !== "list") {
+      return [{ key: "__flat__", label: null as string | null, docs: filteredDocs }];
+    }
+    const map = new Map<string, { key: string; label: string; docs: typeof filteredDocs }>();
+    for (const doc of filteredDocs) {
+      const key = doc.folderId ?? "__root__";
+      const existing = map.get(key);
+      if (existing) {
+        existing.docs.push(doc);
+      } else {
+        map.set(key, {
+          key,
+          label: getFolderPath(doc.folderId),
+          docs: [doc],
+        });
+      }
+    }
+    return [...map.values()].sort((a, b) => {
+      if (a.key === "__root__") return 1;
+      if (b.key === "__root__") return -1;
+      return a.label.localeCompare(b.label);
+    });
+  }, [filteredDocs, groupByFolder, viewMode, getFolderPath]);
+
+  const toggleGroupCollapse = (key: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const renderDocMenuItems = (
     doc: DocumentSummaryDTO,
@@ -404,6 +461,28 @@ export function DocumentLibrary({
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
+          )}
+
+          {/* Group by folder toggle (List view) */}
+          {viewMode === "list" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setGroupByFolder((g) => !g)}
+              title={groupByFolder ? "Grouped by folder (click for flat list)" : "Flat list (click to group by folder)"}
+              className={cn(
+                "gap-1",
+                groupByFolder && "bg-[var(--accent-soft)] text-[var(--text-primary)]"
+              )}
+            >
+              <FolderTree
+                className={cn(
+                  "h-3.5 w-3.5",
+                  groupByFolder ? "text-[var(--accent)]" : "text-[var(--text-muted)]"
+                )}
+              />
+              <span className="hidden md:inline">Group</span>
+            </Button>
           )}
 
           {/* Sort selector */}
@@ -661,139 +740,178 @@ export function DocumentLibrary({
               <div className="w-14" />
             </div>
 
-            {/* Linear-style Compact Rows */}
-            <div className="divide-y divide-[var(--border-subtle)]">
-              {filteredDocs.map((doc) => {
-                const isSelected = selectedIds.has(doc.id);
-                const folder = doc.folderId ? folderMap.get(doc.folderId) : null;
-
+            {/* Linear-style Grouped & Compact Rows with Excerpt */}
+            <div>
+              {groupedDocs.map((group) => {
+                const isCollapsed = collapsedGroups.has(group.key);
                 return (
-                  <ContextMenu key={doc.id}>
-                    <ContextMenuTrigger asChild>
-                      <div
-                        draggable={!isTrash}
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData(
-                            "application/x-folio-doc-id",
-                            doc.id
-                          );
-                          e.dataTransfer.effectAllowed = "move";
-                        }}
-                        onClick={() => onOpenDocument(doc.id)}
-                        className={cn(
-                          "group flex h-10 cursor-pointer items-center gap-3 px-3 transition-colors duration-100",
-                          isSelected
-                            ? "bg-[var(--accent-soft)]"
-                            : "hover:bg-[var(--bg-hover)]"
-                        )}
+                  <div key={group.key}>
+                    {group.label && (
+                      <button
+                        type="button"
+                        onClick={() => toggleGroupCollapse(group.key)}
+                        className="flex h-8 w-full items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-left text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
                       >
-                        <div
-                          className="flex w-4 items-center justify-center"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <Checkbox
-                            checked={isSelected}
-                            onCheckedChange={() => toggleSelect(doc.id)}
-                            className={cn(
-                              "transition-opacity",
-                              isSelected
-                                ? "opacity-100"
-                                : "opacity-0 group-hover:opacity-100"
-                            )}
-                          />
-                        </div>
+                        {isCollapsed ? (
+                          <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                        )}
+                        <Folder className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span className="truncate">{group.label}</span>
+                        <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                          {group.docs.length}
+                        </span>
+                      </button>
+                    )}
 
-                        <div className="flex min-w-0 flex-1 items-center gap-2">
-                          <FileCode2 className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-                          <span className="truncate text-[13px] font-medium text-[var(--text-primary)]">
-                            {doc.title}
-                          </span>
-                        </div>
+                    {!isCollapsed && (
+                      <div className="divide-y divide-[var(--border-subtle)] border-b border-[var(--border-subtle)]">
+                        {group.docs.map((doc) => {
+                          const isSelected = selectedIds.has(doc.id);
+                          const folder = doc.folderId
+                            ? folderMap.get(doc.folderId)
+                            : null;
 
-                        <div className="hidden w-36 items-center gap-1.5 truncate text-[12px] text-[var(--text-secondary)] md:flex">
-                          {folder ? (
-                            <>
-                              <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-                              <span className="truncate">{folder.name}</span>
-                            </>
-                          ) : (
-                            <span className="text-[var(--text-muted)]">—</span>
-                          )}
-                        </div>
+                          return (
+                            <ContextMenu key={doc.id}>
+                              <ContextMenuTrigger asChild>
+                                <div
+                                  draggable={!isTrash}
+                                  onDragStart={(e) => {
+                                    e.dataTransfer.setData(
+                                      "application/x-folio-doc-id",
+                                      doc.id
+                                    );
+                                    e.dataTransfer.effectAllowed = "move";
+                                  }}
+                                  onClick={() => onOpenDocument(doc.id)}
+                                  className={cn(
+                                    "group flex min-h-[48px] cursor-pointer items-center gap-3 px-3 py-2 transition-colors duration-100",
+                                    isSelected
+                                      ? "bg-[var(--accent-soft)]"
+                                      : "hover:bg-[var(--bg-hover)]"
+                                  )}
+                                >
+                                  <div
+                                    className="flex w-4 items-center justify-center"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <Checkbox
+                                      checked={isSelected}
+                                      onCheckedChange={() => toggleSelect(doc.id)}
+                                      className={cn(
+                                        "transition-opacity",
+                                        isSelected
+                                          ? "opacity-100"
+                                          : "opacity-0 group-hover:opacity-100"
+                                      )}
+                                    />
+                                  </div>
 
-                        <div className="hidden w-44 items-center gap-1 overflow-hidden lg:flex">
-                          {doc.tags.slice(0, 2).map((tag) => (
-                            <span
-                              key={tag.id}
-                              className="inline-flex max-w-[82px] items-center gap-1 truncate rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
-                            >
-                              <span
-                                className="h-1.5 w-1.5 shrink-0 rounded-full"
-                                style={{ backgroundColor: tag.color }}
-                              />
-                              <span className="truncate">{tag.name}</span>
-                            </span>
-                          ))}
-                          {doc.tags.length > 2 && (
-                            <span className="text-[11px] text-[var(--text-muted)]">
-                              +{doc.tags.length - 2}
-                            </span>
-                          )}
-                        </div>
+                                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                                    <FileCode2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                                        {doc.title}
+                                      </div>
+                                      {doc.excerpt && (
+                                        <div className="mt-0.5 truncate text-[11.5px] text-[var(--text-muted)]">
+                                          {doc.excerpt}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
 
-                        <div className="w-20 text-right font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
-                          {formatRelativeDate(doc.updatedAt)}
-                        </div>
+                                  <div className="hidden w-36 items-center gap-1.5 truncate text-[12px] text-[var(--text-secondary)] md:flex">
+                                    {folder ? (
+                                      <>
+                                        <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                                        <span className="truncate">{folder.name}</span>
+                                      </>
+                                    ) : (
+                                      <span className="text-[var(--text-muted)]">—</span>
+                                    )}
+                                  </div>
 
-                        <div
-                          className="flex w-14 items-center justify-end gap-0.5"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {!isTrash && (
-                            <button
-                              type="button"
-                              onClick={() => onToggleFavorite(doc)}
-                              title={
-                                doc.isFavorite
-                                  ? "Remove from favorites"
-                                  : "Add to favorites"
-                              }
-                              className={cn(
-                                "flex h-6 w-6 items-center justify-center rounded-[4px] transition-colors hover:bg-[var(--bg-active)] cursor-pointer",
-                                doc.isFavorite
-                                  ? "text-amber-500"
-                                  : "text-[var(--text-muted)] opacity-0 group-hover:opacity-100"
-                              )}
-                            >
-                              <Star
-                                className={cn(
-                                  "h-3.5 w-3.5",
-                                  doc.isFavorite && "fill-current"
-                                )}
-                              />
-                            </button>
-                          )}
+                                  <div className="hidden w-44 items-center gap-1 overflow-hidden lg:flex">
+                                    {doc.tags.slice(0, 2).map((tag) => (
+                                      <span
+                                        key={tag.id}
+                                        className="inline-flex max-w-[82px] items-center gap-1 truncate rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
+                                      >
+                                        <span
+                                          className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                          style={{ backgroundColor: tag.color }}
+                                        />
+                                        <span className="truncate">{tag.name}</span>
+                                      </span>
+                                    ))}
+                                    {doc.tags.length > 2 && (
+                                      <span className="text-[11px] text-[var(--text-muted)]">
+                                        +{doc.tags.length - 2}
+                                      </span>
+                                    )}
+                                  </div>
 
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <button
-                                type="button"
-                                className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-active)] hover:text-[var(--text-primary)] group-hover:opacity-100 cursor-pointer"
-                              >
-                                <MoreHorizontal className="h-3.5 w-3.5" />
-                              </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              {renderDocMenuItems(doc, false)}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
+                                  <div className="w-20 text-right font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                                    {formatRelativeDate(doc.updatedAt)}
+                                  </div>
+
+                                  <div
+                                    className="flex w-14 items-center justify-end gap-0.5"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {!isTrash && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onToggleFavorite(doc)}
+                                        title={
+                                          doc.isFavorite
+                                            ? "Remove from favorites"
+                                            : "Add to favorites"
+                                        }
+                                        className={cn(
+                                          "flex h-6 w-6 items-center justify-center rounded-[4px] transition-colors hover:bg-[var(--bg-active)] cursor-pointer",
+                                          doc.isFavorite
+                                            ? "text-amber-500"
+                                            : "text-[var(--text-muted)] opacity-0 group-hover:opacity-100"
+                                        )}
+                                      >
+                                        <Star
+                                          className={cn(
+                                            "h-3.5 w-3.5",
+                                            doc.isFavorite && "fill-current"
+                                          )}
+                                        />
+                                      </button>
+                                    )}
+
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger asChild>
+                                        <button
+                                          type="button"
+                                          className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-active)] hover:text-[var(--text-primary)] group-hover:opacity-100 cursor-pointer"
+                                        >
+                                          <MoreHorizontal className="h-3.5 w-3.5" />
+                                        </button>
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent align="end">
+                                        {renderDocMenuItems(doc, false)}
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
+                                  </div>
+                                </div>
+                              </ContextMenuTrigger>
+                              <ContextMenuContent>
+                                {renderDocMenuItems(doc, true)}
+                              </ContextMenuContent>
+                            </ContextMenu>
+                          );
+                        })}
                       </div>
-                    </ContextMenuTrigger>
-                    <ContextMenuContent>
-                      {renderDocMenuItems(doc, true)}
-                    </ContextMenuContent>
-                  </ContextMenu>
+                    )}
+                  </div>
                 );
               })}
             </div>
