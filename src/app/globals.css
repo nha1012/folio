@@ -1,0 +1,151 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-app: #ffffff;
+  --bg-sidebar: #f7f8f9;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-hover: #f1f2f5;
+  --bg-active: #e8eaef;
+  --bg-subtle: #f4f5f7;
+  --bg-input: #ffffff;
+
+  --border-subtle: #eceef1;
+  --border-default: #dfe1e6;
+  --border-strong: #c8ccd4;
+
+  --text-primary: #17181c;
+  --text-secondary: #5a5e66;
+  --text-muted: #8a8f98;
+
+  --accent: #5e6ad2;
+  --accent-hover: #4e5ac0;
+  --accent-foreground: #ffffff;
+  --accent-soft: rgba(94, 106, 210, 0.1);
+  --accent-border: rgba(94, 106, 210, 0.35);
+
+  --danger: #d94646;
+  --danger-soft: rgba(217, 70, 70, 0.1);
+  --warning: #d97706;
+  --success: #16a34a;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--border-default);
+  --shadow-modal: 0 16px 40px rgba(0, 0, 0, 0.14), 0 0 0 1px var(--border-default);
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+}
+
+.dark {
+  --bg-app: #0d0e11;
+  --bg-sidebar: #111216;
+  --bg-surface: #14151a;
+  --bg-elevated: #1a1c22;
+  --bg-hover: #1c1e25;
+  --bg-active: #242731;
+  --bg-subtle: #16181e;
+  --bg-input: #111216;
+
+  --border-subtle: #1f2128;
+  --border-default: #272a33;
+  --border-strong: #373b47;
+
+  --text-primary: #eef0f4;
+  --text-secondary: #9aa0ab;
+  --text-muted: #676d79;
+
+  --accent: #6c79e0;
+  --accent-hover: #7d89eb;
+  --accent-foreground: #ffffff;
+  --accent-soft: rgba(108, 121, 224, 0.15);
+  --accent-border: rgba(108, 121, 224, 0.4);
+
+  --danger: #ef5350;
+  --danger-soft: rgba(239, 83, 80, 0.14);
+  --warning: #f59e0b;
+  --success: #22c55e;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--border-default);
+  --shadow-modal: 0 20px 48px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border-default);
+}
+
+@theme inline {
+  --color-background: var(--bg-app);
+  --color-foreground: var(--text-primary);
+  --font-sans: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+* {
+  border-color: var(--border-subtle);
+}
+
+html,
+body {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* Focus ring */
+.focus-ring:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent);
+}
+
+/* Crisp 120-160ms UI animations */
+@keyframes folio-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes folio-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-folio-fade {
+  animation: folio-fade-in 120ms ease-out;
+}
+
+.animate-folio-scale {
+  animation: folio-scale-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
