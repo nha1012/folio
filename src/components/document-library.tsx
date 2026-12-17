@@ -5,6 +5,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowDownUp,
+  Calendar,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -132,7 +133,7 @@ export function DocumentLibrary({
   const [quickFilter, setQuickFilter] = React.useState("");
   const [selectedTagId, setSelectedTagId] = React.useState<string | null>(null);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
-  const [groupByFolder, setGroupByFolder] = React.useState(true);
+  const [groupBy, setGroupBy] = React.useState<"folder" | "date" | "none">("folder");
   const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(
     () => new Set()
   );
@@ -226,10 +227,45 @@ export function DocumentLibrary({
   const isArchive = filter.type === "archive";
 
   const groupedDocs = React.useMemo(() => {
-    if (!groupByFolder || viewMode !== "list") {
-      return [{ key: "__flat__", label: null as string | null, docs: filteredDocs }];
+    if (groupBy === "none" || viewMode !== "list") {
+      return [{ key: "__flat__", label: null as string | null, isDate: false, docs: filteredDocs }];
     }
-    const map = new Map<string, { key: string; label: string; docs: typeof filteredDocs }>();
+
+    if (groupBy === "date") {
+      const map = new Map<
+        string,
+        { key: string; label: string; sortTs: number; isDate: boolean; docs: typeof filteredDocs }
+      >();
+      const todayKey = new Intl.DateTimeFormat("en-CA").format(new Date());
+
+      for (const doc of filteredDocs) {
+        const d = new Date(doc.createdAt);
+        const key = new Intl.DateTimeFormat("en-CA").format(d); // YYYY-MM-DD
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        const label =
+          key === todayKey
+            ? `${dd}/${mm}/${yyyy} — Hôm nay`
+            : `${dd}/${mm}/${yyyy}`;
+
+        const existing = map.get(key);
+        if (existing) {
+          existing.docs.push(doc);
+        } else {
+          map.set(key, {
+            key,
+            label,
+            sortTs: new Date(yyyy, d.getMonth(), d.getDate()).getTime(),
+            isDate: true,
+            docs: [doc],
+          });
+        }
+      }
+      return [...map.values()].sort((a, b) => b.sortTs - a.sortTs);
+    }
+
+    const map = new Map<string, { key: string; label: string; isDate: boolean; docs: typeof filteredDocs }>();
     for (const doc of filteredDocs) {
       const key = doc.folderId ?? "__root__";
       const existing = map.get(key);
@@ -239,6 +275,7 @@ export function DocumentLibrary({
         map.set(key, {
           key,
           label: getFolderPath(doc.folderId),
+          isDate: false,
           docs: [doc],
         });
       }
@@ -248,7 +285,7 @@ export function DocumentLibrary({
       if (b.key === "__root__") return -1;
       return a.label.localeCompare(b.label);
     });
-  }, [filteredDocs, groupByFolder, viewMode, getFolderPath]);
+  }, [filteredDocs, groupBy, viewMode, getFolderPath]);
 
   const toggleGroupCollapse = (key: string) => {
     setCollapsedGroups((prev) => {
@@ -463,26 +500,55 @@ export function DocumentLibrary({
             </DropdownMenu>
           )}
 
-          {/* Group by folder toggle (List view) */}
+          {/* Group selector: Folder / Date (Day-Month-Year) / None */}
           {viewMode === "list" && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setGroupByFolder((g) => !g)}
-              title={groupByFolder ? "Grouped by folder (click for flat list)" : "Flat list (click to group by folder)"}
-              className={cn(
-                "gap-1",
-                groupByFolder && "bg-[var(--accent-soft)] text-[var(--text-primary)]"
-              )}
-            >
-              <FolderTree
-                className={cn(
-                  "h-3.5 w-3.5",
-                  groupByFolder ? "text-[var(--accent)]" : "text-[var(--text-muted)]"
-                )}
-              />
-              <span className="hidden md:inline">Group</span>
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={cn(
+                    "gap-1",
+                    groupBy !== "none" && "bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                  )}
+                >
+                  {groupBy === "date" ? (
+                    <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  ) : (
+                    <FolderTree
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        groupBy === "folder" ? "text-[var(--accent)]" : "text-[var(--text-muted)]"
+                      )}
+                    />
+                  )}
+                  <span className="hidden md:inline">
+                    {groupBy === "date" ? "By Date" : groupBy === "folder" ? "By Folder" : "Group"}
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>Group documents</DropdownMenuLabel>
+                <DropdownMenuCheckboxItem
+                  checked={groupBy === "folder"}
+                  onCheckedChange={() => setGroupBy("folder")}
+                >
+                  By Folder
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={groupBy === "date"}
+                  onCheckedChange={() => setGroupBy("date")}
+                >
+                  By Date (DD/MM/YYYY)
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={groupBy === "none"}
+                  onCheckedChange={() => setGroupBy("none")}
+                >
+                  No grouping (Flat)
+                </DropdownMenuCheckboxItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
 
           {/* Sort selector */}
@@ -757,7 +823,11 @@ export function DocumentLibrary({
                         ) : (
                           <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                         )}
-                        <Folder className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        {group.isDate ? (
+                          <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        ) : (
+                          <Folder className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        )}
                         <span className="truncate">{group.label}</span>
                         <span className="font-mono text-[11px] text-[var(--text-muted)]">
                           {group.docs.length}
