@@ -12,7 +12,7 @@ import {
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/db";
-import { documents, documentTags, documentVersions, tags } from "@/db/schema";
+import { documents, documentTags, documentVersions, folders, tags } from "@/db/schema";
 import {
   getTagsMapForDocuments,
   requireAuth,
@@ -65,7 +65,24 @@ export async function GET(req: Request) {
       conditions.push(eq(documents.isFavorite, true));
     }
     if (folderId) {
-      conditions.push(eq(documents.folderId, folderId));
+      const wsFolders = await db
+        .select({ id: folders.id, parentId: folders.parentId })
+        .from(folders)
+        .where(eq(folders.workspaceId, ws.id));
+
+      const descendantIds = new Set<string>([folderId]);
+      let added = true;
+      while (added) {
+        added = false;
+        for (const f of wsFolders) {
+          if (f.parentId && descendantIds.has(f.parentId) && !descendantIds.has(f.id)) {
+            descendantIds.add(f.id);
+            added = true;
+          }
+        }
+      }
+
+      conditions.push(inArray(documents.folderId, [...descendantIds]));
     }
   }
 
