@@ -1,6 +1,29 @@
 import http from "node:http";
 import crypto from "node:crypto";
-import Database from "better-sqlite3";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+
+function loadBetterSqlite3() {
+  try {
+    return require("better-sqlite3");
+  } catch {
+    const pnpmDir = path.join(process.cwd(), "node_modules", ".pnpm");
+    if (fs.existsSync(pnpmDir)) {
+      const entry = fs
+        .readdirSync(pnpmDir)
+        .find((d) => d.startsWith("better-sqlite3@"));
+      if (entry) {
+        return require(path.join(pnpmDir, entry, "node_modules", "better-sqlite3"));
+      }
+    }
+    throw new Error("Unable to locate better-sqlite3 module");
+  }
+}
+
+const Database = loadBetterSqlite3();
 
 const PORT = Number(process.env.PREVIEW_PORT || 3001);
 const DB_PATH = process.env.DATABASE_PATH || "/data/folio.db";
