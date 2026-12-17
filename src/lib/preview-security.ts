@@ -7,7 +7,8 @@ export function buildPreviewCsp(allowExternalNetwork: boolean): string {
       "img-src https: data: blob:",
       "font-src https: data: blob:",
       "media-src https: data: blob:",
-      "connect-src https:",
+      "connect-src https: data: blob:",
+      "worker-src blob: data:",
       "object-src 'none'",
       "base-uri 'none'",
     ].join("; ");
@@ -48,9 +49,29 @@ export function buildSandboxedSrcDoc(
 }
 
 /**
- * Sandbox attribute value: deliberately omits `allow-same-origin` so the iframe
- * runs in a unique opaque origin (`null`) and cannot access parent DOM, cookies,
- * localStorage, or authenticated app APIs.
+ * Detects whether an HTML document references external HTTPS scripts, stylesheets, or fonts
+ * (e.g., Tailwind CDN, Chart.js, Google Fonts) that are blocked in strict Isolated mode.
+ */
+export function detectExternalResources(html: string): boolean {
+  return (
+    /<script[^>]+src\s*=\s*["']https?:\/\//i.test(html) ||
+    /<link[^>]+href\s*=\s*["']https?:\/\//i.test(html) ||
+    /@import\s+(?:url\()?["']?https?:\/\//i.test(html)
+  );
+}
+
+/**
+ * Sandbox attribute for same-origin srcDoc previews: deliberately omits `allow-same-origin`
+ * so the iframe runs in a unique opaque origin (`null`) and cannot access parent DOM,
+ * cookies, localStorage, or authenticated app APIs.
  */
 export const PREVIEW_IFRAME_SANDBOX =
   "allow-scripts allow-forms allow-modals allow-popups allow-downloads";
+
+/**
+ * Sandbox attribute ONLY for verified cross-origin preview servers (e.g. preview-folio.*),
+ * where browser Same-Origin Policy already isolates parent DOM, cookies, and Folio APIs,
+ * while allowing CDN libraries (Tailwind Play CDN, Chart.js, fonts) to work cleanly.
+ */
+export const PREVIEW_CROSS_ORIGIN_SANDBOX =
+  "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads";

@@ -41,7 +41,8 @@ function buildCsp(allowExternalNetwork) {
       "img-src https: data: blob:",
       "font-src https: data: blob:",
       "media-src https: data: blob:",
-      "connect-src https:",
+      "connect-src https: data: blob:",
+      "worker-src blob: data:",
       "object-src 'none'",
       "base-uri 'none'",
     ].join("; ");

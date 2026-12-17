@@ -56,6 +56,7 @@ import {
   type MonacoEditorHandle,
 } from "@/components/monaco-html-editor";
 import { cn, formatBytes, formatRelativeDate } from "@/lib/utils";
+import { detectExternalResources } from "@/lib/preview-security";
 import type {
   DocumentDetailDTO,
   DocumentVersionDTO,
@@ -281,6 +282,10 @@ export function DocumentWorkspace({
   const currentFolder = folders.find((f) => f.id === doc.folderId) || null;
   const selectedVersion = versions.find((v) => v.id === selectedVersionId) || versions[0] || null;
   const isCleanSaved = saveState === "saved" && html === doc.htmlContent;
+  const hasBlockedExternalCdn = React.useMemo(
+    () => !doc.allowExternalNetwork && detectExternalResources(html),
+    [doc.allowExternalNetwork, html]
+  );
 
   return (
     <div
@@ -661,6 +666,27 @@ export function DocumentWorkspace({
           </DropdownMenu>
         </div>
       </header>
+
+      {/* External CDN Blocked Banner (compact, only when external scripts/styles detected in Isolated mode) */}
+      {(mode === "preview" || mode === "split") && hasBlockedExternalCdn && (
+        <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-amber-500/25 bg-amber-500/10 px-3 text-[12px] text-amber-700 dark:text-amber-300">
+          <div className="flex min-w-0 items-center gap-2 truncate">
+            <Globe className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              External scripts or stylesheets (Tailwind CDN, Chart.js, Google Fonts) are blocked in Isolated mode.
+            </span>
+          </div>
+          <Button
+            size="xs"
+            variant="secondary"
+            onClick={() =>
+              persistPatch({ allowExternalNetwork: true }, { silent: true })
+            }
+          >
+            Allow HTTPS
+          </Button>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <div className="min-h-0 flex-1 overflow-hidden">

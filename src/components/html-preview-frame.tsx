@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   buildSandboxedSrcDoc,
+  PREVIEW_CROSS_ORIGIN_SANDBOX,
   PREVIEW_IFRAME_SANDBOX,
 } from "@/lib/preview-security";
 import { cn } from "@/lib/utils";
@@ -40,13 +41,26 @@ export function HtmlPreviewFrame({
       ? `${previewOrigin.replace(/\/$/, "")}/preview/${previewToken}`
       : null;
 
+  const isVerifiedCrossOrigin = React.useMemo(() => {
+    if (!remoteSrc || typeof window === "undefined") return false;
+    try {
+      return new URL(remoteSrc).origin !== window.location.origin;
+    } catch {
+      return false;
+    }
+  }, [remoteSrc]);
+
+  const sandboxAttr = isVerifiedCrossOrigin
+    ? PREVIEW_CROSS_ORIGIN_SANDBOX
+    : PREVIEW_IFRAME_SANDBOX;
+
   if (viewport === "desktop") {
     return (
       <div className={cn("relative h-full w-full bg-white", className)}>
         <iframe
           key={remoteSrc ? `remote-${remoteSrc}` : `local-${allowExternalNetwork}`}
           title="HTML Document Preview"
-          sandbox={PREVIEW_IFRAME_SANDBOX}
+          sandbox={sandboxAttr}
           referrerPolicy="no-referrer"
           src={remoteSrc || undefined}
           srcDoc={remoteSrc ? undefined : srcDoc}
@@ -75,7 +89,7 @@ export function HtmlPreviewFrame({
         <iframe
           key={remoteSrc ? `remote-${remoteSrc}` : `local-${allowExternalNetwork}`}
           title="HTML Document Preview"
-          sandbox={PREVIEW_IFRAME_SANDBOX}
+          sandbox={sandboxAttr}
           referrerPolicy="no-referrer"
           src={remoteSrc || undefined}
           srcDoc={remoteSrc ? undefined : srcDoc}
