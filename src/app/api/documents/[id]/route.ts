@@ -19,6 +19,7 @@ const patchDocSchema = z.object({
   folderId: z.string().nullable().optional(),
   isFavorite: z.boolean().optional(),
   isArchived: z.boolean().optional(),
+  isRead: z.boolean().optional(),
   allowExternalNetwork: z.boolean().optional(),
   deletedAt: z.number().nullable().optional(),
   tagIds: z.array(z.string()).optional(),
@@ -37,7 +38,7 @@ async function getOwnedDocument(userId: string, docId: string) {
 }
 
 export async function GET(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const { user, error } = await requireAuth();
@@ -49,10 +50,17 @@ export async function GET(
     return NextResponse.json({ error: "Document not found." }, { status: 404 });
   }
 
+  const { searchParams } = new URL(req.url);
+  const markRead = searchParams.get("markRead") === "true";
+  const nextIsRead = markRead ? true : doc.isRead;
+
   const now = Date.now();
   await db
     .update(documents)
-    .set({ lastViewedAt: now })
+    .set({
+      lastViewedAt: now,
+      ...(markRead && !doc.isRead ? { isRead: true } : {}),
+    })
     .where(eq(documents.id, id));
 
   const tagsMap = await getTagsMapForDocuments([id]);
@@ -67,6 +75,7 @@ export async function GET(
       htmlContent: doc.htmlContent,
       isFavorite: doc.isFavorite,
       isArchived: doc.isArchived,
+      isRead: nextIsRead,
       allowExternalNetwork: doc.allowExternalNetwork,
       byteSize: doc.byteSize,
       deletedAt: doc.deletedAt,
@@ -119,6 +128,7 @@ export async function PATCH(
       parsed.data.folderId !== undefined ? parsed.data.folderId : existing.folderId,
     isFavorite: parsed.data.isFavorite ?? existing.isFavorite,
     isArchived: parsed.data.isArchived ?? existing.isArchived,
+    isRead: parsed.data.isRead ?? existing.isRead,
     allowExternalNetwork:
       parsed.data.allowExternalNetwork ?? existing.allowExternalNetwork,
     deletedAt:

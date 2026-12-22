@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  CircleDot,
   Clock,
   FileText,
   Folder,
@@ -378,6 +379,12 @@ export function Sidebar({
             onDragLeave={() => setDragOverFolderId(null)}
             onDrop={(e) => handleDrop(e, null)}
             onClick={() => onSelectFilter({ type: "all" })}
+          />
+          <NavRow
+            icon={CircleDot}
+            label="Unread"
+            active={filter.type === "unread"}
+            onClick={() => onSelectFilter({ type: "unread" })}
           />
           <NavRow
             icon={Clock}

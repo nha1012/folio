@@ -8,6 +8,7 @@ import {
   Calendar,
   ChevronDown,
   ChevronRight,
+  CircleDot,
   Copy,
   Download,
   FileCode2,
@@ -16,6 +17,8 @@ import {
   FolderTree,
   LayoutGrid,
   List,
+  Mail,
+  MailOpen,
   MoreHorizontal,
   PanelLeft,
   Pencil,
@@ -81,6 +84,7 @@ interface DocumentLibraryProps {
   onNewDocument: () => void;
   onOpenImport: () => void;
   onToggleFavorite: (doc: DocumentSummaryDTO) => void;
+  onToggleRead: (doc: DocumentSummaryDTO) => void;
   onRenameDocument: (doc: DocumentSummaryDTO) => void;
   onDuplicateDocument: (doc: DocumentSummaryDTO) => void;
   onMoveDocument: (docId: string, folderId: string | null) => void;
@@ -93,6 +97,8 @@ interface DocumentLibraryProps {
     action:
       | "favorite"
       | "unfavorite"
+      | "markRead"
+      | "markUnread"
       | "archive"
       | "unarchive"
       | "trash"
@@ -121,6 +127,7 @@ export function DocumentLibrary({
   onNewDocument,
   onOpenImport,
   onToggleFavorite,
+  onToggleRead,
   onRenameDocument,
   onDuplicateDocument,
   onMoveDocument,
@@ -132,6 +139,7 @@ export function DocumentLibrary({
 }: DocumentLibraryProps) {
   const [quickFilter, setQuickFilter] = React.useState("");
   const [selectedTagId, setSelectedTagId] = React.useState<string | null>(null);
+  const [readFilter, setReadFilter] = React.useState<"all" | "unread" | "read">("all");
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [groupBy, setGroupBy] = React.useState<"folder" | "date" | "none">("folder");
   const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(
@@ -174,13 +182,18 @@ export function DocumentLibrary({
     if (selectedTagId) {
       list = list.filter((d) => d.tags.some((t) => t.id === selectedTagId));
     }
+    if (filter.type !== "unread" && readFilter !== "all") {
+      list = list.filter((d) => (readFilter === "unread" ? !d.isRead : d.isRead));
+    }
     return list;
-  }, [documents, quickFilter, selectedTagId, folderMap]);
+  }, [documents, quickFilter, selectedTagId, readFilter, filter.type, folderMap]);
 
   const viewTitle = React.useMemo(() => {
     switch (filter.type) {
       case "all":
         return "All documents";
+      case "unread":
+        return "Unread";
       case "recent":
         return "Recent";
       case "favorites":
@@ -336,6 +349,19 @@ export function DocumentLibrary({
           <Star className="h-3.5 w-3.5" />
           {doc.isFavorite ? "Remove favorite" : "Add to favorites"}
         </Item>
+        <Item onClick={() => onToggleRead(doc)}>
+          {doc.isRead ? (
+            <>
+              <Mail className="h-3.5 w-3.5" />
+              Mark as unread
+            </>
+          ) : (
+            <>
+              <MailOpen className="h-3.5 w-3.5" />
+              Mark as read
+            </>
+          )}
+        </Item>
         <Sub>
           <SubTrigger>
             <FolderInput className="h-3.5 w-3.5" />
@@ -458,6 +484,57 @@ export function DocumentLibrary({
               </button>
             )}
           </div>
+
+          {/* Read/Unread filter */}
+          {filter.type !== "unread" && !isTrash && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={cn(
+                    "gap-1",
+                    readFilter !== "all" && "bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                  )}
+                >
+                  <CircleDot
+                    className={cn(
+                      "h-3.5 w-3.5",
+                      readFilter !== "all" ? "text-[var(--accent)]" : "text-[var(--text-muted)]"
+                    )}
+                  />
+                  <span className="hidden md:inline">
+                    {readFilter === "unread"
+                      ? "Unread"
+                      : readFilter === "read"
+                        ? "Read"
+                        : "Status"}
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>Read status</DropdownMenuLabel>
+                <DropdownMenuCheckboxItem
+                  checked={readFilter === "all"}
+                  onCheckedChange={() => setReadFilter("all")}
+                >
+                  All
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={readFilter === "unread"}
+                  onCheckedChange={() => setReadFilter("unread")}
+                >
+                  Unread
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                  checked={readFilter === "read"}
+                  onCheckedChange={() => setReadFilter("read")}
+                >
+                  Read
+                </DropdownMenuCheckboxItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
 
           {/* Tag filter */}
           {tags.length > 0 && filter.type !== "tag" && (
@@ -676,6 +753,28 @@ export function DocumentLibrary({
                   <Star className="h-3 w-3" />
                   Favorite
                 </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => {
+                    onBulkAction(selectedArray, "markRead");
+                    setSelectedIds(new Set());
+                  }}
+                >
+                  <MailOpen className="h-3 w-3" />
+                  Mark read
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => {
+                    onBulkAction(selectedArray, "markUnread");
+                    setSelectedIds(new Set());
+                  }}
+                >
+                  <Mail className="h-3 w-3" />
+                  Mark unread
+                </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button size="xs" variant="ghost">
@@ -803,7 +902,7 @@ export function DocumentLibrary({
               <div className="hidden w-36 md:block">Folder</div>
               <div className="hidden w-44 lg:block">Tags</div>
               <div className="w-20 text-right">Modified</div>
-              <div className="w-14" />
+              <div className="w-20" />
             </div>
 
             {/* Linear-style Grouped & Compact Rows with Excerpt */}
@@ -880,9 +979,31 @@ export function DocumentLibrary({
                                   </div>
 
                                   <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                                    <FileCode2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                                    <div className="relative mt-0.5 shrink-0">
+                                      <FileCode2
+                                        className={cn(
+                                          "h-4 w-4",
+                                          doc.isRead
+                                            ? "text-[var(--text-muted)]"
+                                            : "text-[var(--accent)]"
+                                        )}
+                                      />
+                                      {!doc.isRead && (
+                                        <span
+                                          title="Unread"
+                                          className="absolute -left-1 -top-1 h-2 w-2 rounded-full bg-[var(--accent)] ring-2 ring-[var(--bg-app)]"
+                                        />
+                                      )}
+                                    </div>
                                     <div className="min-w-0 flex-1">
-                                      <div className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                                      <div
+                                        className={cn(
+                                          "truncate text-[13px]",
+                                          doc.isRead
+                                            ? "font-normal text-[var(--text-secondary)]"
+                                            : "font-semibold text-[var(--text-primary)]"
+                                        )}
+                                      >
                                         {doc.title}
                                       </div>
                                       {doc.excerpt && (
@@ -929,9 +1050,27 @@ export function DocumentLibrary({
                                   </div>
 
                                   <div
-                                    className="flex w-14 items-center justify-end gap-0.5"
+                                    className="flex w-20 items-center justify-end gap-0.5"
                                     onClick={(e) => e.stopPropagation()}
                                   >
+                                    {!isTrash && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onToggleRead(doc)}
+                                        title={
+                                          doc.isRead
+                                            ? "Mark as unread"
+                                            : "Mark as read"
+                                        }
+                                        className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-active)] hover:text-[var(--text-primary)] group-hover:opacity-100 cursor-pointer"
+                                      >
+                                        {doc.isRead ? (
+                                          <Mail className="h-3.5 w-3.5" />
+                                        ) : (
+                                          <MailOpen className="h-3.5 w-3.5" />
+                                        )}
+                                      </button>
+                                    )}
                                     {!isTrash && (
                                       <button
                                         type="button"
@@ -1015,8 +1154,23 @@ export function DocumentLibrary({
                       </div>
                       <div className="flex items-start justify-between gap-2 p-2.5">
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] font-medium text-[var(--text-primary)]">
-                            {doc.title}
+                          <div className="flex items-center gap-1.5">
+                            {!doc.isRead && (
+                              <span
+                                title="Unread"
+                                className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]"
+                              />
+                            )}
+                            <div
+                              className={cn(
+                                "truncate text-[13px]",
+                                doc.isRead
+                                  ? "font-normal text-[var(--text-secondary)]"
+                                  : "font-semibold text-[var(--text-primary)]"
+                              )}
+                            >
+                              {doc.title}
+                            </div>
                           </div>
                           <div className="mt-1 flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
                             {folder && (

@@ -16,6 +16,8 @@ import {
   Globe,
   History,
   Loader2,
+  Mail,
+  MailOpen,
   Maximize2,
   Minimize2,
   Monitor,
@@ -523,6 +525,25 @@ export function DocumentWorkspace({
             <span className="hidden xl:inline">
               {doc.allowExternalNetwork ? "Network" : "Isolated"}
             </span>
+          </button>
+
+          {/* Read / Unread */}
+          <button
+            type="button"
+            onClick={() =>
+              persistPatch({ isRead: !doc.isRead }, { silent: true })
+            }
+            title={doc.isRead ? "Mark as unread" : "Mark as read"}
+            className={cn(
+              "flex h-7 w-7 items-center justify-center rounded-[6px] transition-colors hover:bg-[var(--bg-hover)] cursor-pointer",
+              !doc.isRead ? "text-[var(--accent)]" : "text-[var(--text-muted)]"
+            )}
+          >
+            {doc.isRead ? (
+              <Mail className="h-4 w-4" />
+            ) : (
+              <MailOpen className="h-4 w-4" />
+            )}
           </button>
 
           {/* Favorite */}

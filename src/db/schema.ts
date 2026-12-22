@@ -102,6 +102,9 @@ export const documents = sqliteTable(
     isArchived: integer("is_archived", { mode: "boolean" })
       .notNull()
       .default(false),
+    isRead: integer("is_read", { mode: "boolean" })
+      .notNull()
+      .default(false),
     allowExternalNetwork: integer("allow_external_network", { mode: "boolean" })
       .notNull()
       .default(false),

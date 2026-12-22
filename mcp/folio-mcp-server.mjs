@@ -108,7 +108,7 @@ const TOOLS = [
         workspaceId: { type: "string" },
         filter: {
           type: "string",
-          enum: ["all", "recent", "favorites", "archive", "trash"],
+          enum: ["all", "unread", "recent", "favorites", "archive", "trash"],
           description: "View filter (default: all).",
         },
         folderId: {
@@ -204,6 +204,7 @@ const TOOLS = [
         },
         isFavorite: { type: "boolean" },
         isArchived: { type: "boolean" },
+        isRead: { type: "boolean" },
         allowExternalNetwork: { type: "boolean" },
         htmlContent: { type: "string" },
       },
@@ -231,6 +232,8 @@ const TOOLS = [
             "removeTag",
             "favorite",
             "unfavorite",
+            "markRead",
+            "markUnread",
             "archive",
             "unarchive",
             "trash",

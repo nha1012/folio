@@ -10,6 +10,8 @@ const bulkSchema = z.object({
   action: z.enum([
     "favorite",
     "unfavorite",
+    "markRead",
+    "markUnread",
     "archive",
     "unarchive",
     "trash",
@@ -62,6 +64,18 @@ export async function POST(req: Request) {
       await db
         .update(documents)
         .set({ isFavorite: false, updatedAt: now })
+        .where(inArray(documents.id, ids));
+      break;
+    case "markRead":
+      await db
+        .update(documents)
+        .set({ isRead: true, updatedAt: now })
+        .where(inArray(documents.id, ids));
+      break;
+    case "markUnread":
+      await db
+        .update(documents)
+        .set({ isRead: false, updatedAt: now })
         .where(inArray(documents.id, ids));
       break;
     case "archive":

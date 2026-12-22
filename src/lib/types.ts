@@ -37,6 +37,7 @@ export interface DocumentSummaryDTO {
   title: string;
   isFavorite: boolean;
   isArchived: boolean;
+  isRead: boolean;
   allowExternalNetwork: boolean;
   byteSize: number;
   deletedAt: number | null;
@@ -73,6 +74,7 @@ export interface ApiKeyDTO {
 
 export type LibraryFilter =
   | { type: "all" }
+  | { type: "unread" }
   | { type: "recent" }
   | { type: "favorites" }
   | { type: "folder"; folderId: string }

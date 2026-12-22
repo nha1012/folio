@@ -31,6 +31,7 @@ const createDocSchema = z.object({
   title: z.string().trim().max(200).optional(),
   htmlContent: z.string().optional(),
   isFavorite: z.boolean().optional(),
+  isRead: z.boolean().optional(),
   allowExternalNetwork: z.boolean().optional(),
   tagIds: z.array(z.string()).optional(),
   tagNames: z.array(z.string().trim().min(1).max(40)).optional(),
@@ -63,6 +64,8 @@ export async function GET(req: Request) {
     conditions.push(isNull(documents.deletedAt), eq(documents.isArchived, false));
     if (filter === "favorites") {
       conditions.push(eq(documents.isFavorite, true));
+    } else if (filter === "unread") {
+      conditions.push(eq(documents.isRead, false));
     }
     if (folderId) {
       const wsFolders = await db
@@ -119,6 +122,7 @@ export async function GET(req: Request) {
       ...(includeHtml ? { htmlContent: documents.htmlContent } : {}),
       isFavorite: documents.isFavorite,
       isArchived: documents.isArchived,
+      isRead: documents.isRead,
       allowExternalNetwork: documents.allowExternalNetwork,
       byteSize: documents.byteSize,
       deletedAt: documents.deletedAt,
@@ -186,6 +190,7 @@ export async function POST(req: Request) {
     plainText,
     isFavorite: parsed.data.isFavorite ?? false,
     isArchived: false,
+    isRead: parsed.data.isRead ?? false,
     allowExternalNetwork:
       parsed.data.allowExternalNetwork ?? ws.defaultAllowExternalNetwork,
     byteSize,
@@ -249,6 +254,7 @@ export async function POST(req: Request) {
         htmlContent,
         isFavorite: parsed.data.isFavorite ?? false,
         isArchived: false,
+        isRead: parsed.data.isRead ?? false,
         allowExternalNetwork:
           parsed.data.allowExternalNetwork ?? ws.defaultAllowExternalNetwork,
         byteSize,

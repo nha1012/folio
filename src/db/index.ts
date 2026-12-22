@@ -94,6 +94,7 @@ function initializeDatabase(sqlite: Database.Database) {
       plain_text TEXT NOT NULL DEFAULT '',
       is_favorite INTEGER NOT NULL DEFAULT 0,
       is_archived INTEGER NOT NULL DEFAULT 0,
+      is_read INTEGER NOT NULL DEFAULT 0,
       allow_external_network INTEGER NOT NULL DEFAULT 0,
       byte_size INTEGER NOT NULL DEFAULT 0,
       deleted_at INTEGER,
@@ -162,6 +163,16 @@ function initializeDatabase(sqlite: Database.Database) {
       VALUES (new.id, new.workspace_id, new.title, new.plain_text);
     END;
   `);
+
+  // Safe idempotent migration for existing databases
+  const docColumns = sqlite
+    .prepare("PRAGMA table_info(documents)")
+    .all() as { name: string }[];
+  if (!docColumns.some((col) => col.name === "is_read")) {
+    sqlite.exec(
+      "ALTER TABLE documents ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0;"
+    );
+  }
 
   globalThis.__folioDbInitialized = true;
 }

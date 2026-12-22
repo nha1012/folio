@@ -256,10 +256,13 @@ export function FolioApp() {
   }, [user]);
 
   const openDocument = async (docId: string) => {
-    const res = await fetch(`/api/documents/${docId}`);
+    const res = await fetch(`/api/documents/${docId}?markRead=true`);
     if (res.ok) {
       const data = await res.json();
       setActiveDoc(data.document);
+      setDocuments((prev) =>
+        prev.map((d) => (d.id === docId ? { ...d, isRead: true } : d))
+      );
     }
   };
 
@@ -291,6 +294,19 @@ export function FolioApp() {
       body: JSON.stringify({ isFavorite: nextFav }),
     });
     if (filter.type === "favorites") loadDocuments();
+  };
+
+  const handleToggleRead = async (doc: DocumentSummaryDTO) => {
+    const nextRead = !doc.isRead;
+    setDocuments((prev) =>
+      prev.map((d) => (d.id === doc.id ? { ...d, isRead: nextRead } : d))
+    );
+    await fetch(`/api/documents/${doc.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isRead: nextRead }),
+    });
+    if (filter.type === "unread") loadDocuments();
   };
 
   const handleMoveDocument = async (docId: string, folderId: string | null) => {
@@ -379,6 +395,8 @@ export function FolioApp() {
     action:
       | "favorite"
       | "unfavorite"
+      | "markRead"
+      | "markUnread"
       | "archive"
       | "unarchive"
       | "trash"
@@ -539,6 +557,7 @@ export function FolioApp() {
             onNewDocument={() => createBlankDocument()}
             onOpenImport={() => setImportOpen(true)}
             onToggleFavorite={handleToggleFavorite}
+            onToggleRead={handleToggleRead}
             onRenameDocument={(doc) =>
               setPromptState({ type: "rename-document", doc })
             }
