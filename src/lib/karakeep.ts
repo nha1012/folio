@@ -174,6 +174,33 @@ async function renderHtmlToPdfBuffer(html: string): Promise<Buffer> {
             html,
           });
           await new Promise((r) => setTimeout(r, 450));
+          await send("Runtime.evaluate", {
+            expression: `(() => {
+              const selectors = [
+                '[role="tabpanel"]',
+                '.tab-content',
+                '.tab-pane',
+                '.tab-panel',
+                '[data-tab-content]',
+                '[data-panel]',
+                '[id*="tab"]',
+                'section.hidden',
+                'div.hidden'
+              ];
+              document.querySelectorAll(selectors.join(',')).forEach((el) => {
+                if (el.closest('nav, header, .modal, [role="dialog"]')) return;
+                el.classList.remove('hidden');
+                el.removeAttribute('hidden');
+                el.style.display = 'block';
+                el.style.visibility = 'visible';
+                el.style.opacity = '1';
+                el.style.height = 'auto';
+                el.style.overflow = 'visible';
+                el.style.marginTop = '16px';
+              });
+            })()`,
+          });
+          await new Promise((r) => setTimeout(r, 200));
           const pdf = (await send("Page.printToPDF", {
             printBackground: true,
             preferCSSPageSize: true,
@@ -232,6 +259,8 @@ export async function syncFolioDocToKarakeepPdf(
     const asset = (await assetRes.json()) as { assetId?: string };
     if (!asset.assetId) return;
 
+    const folioPublicUrl =
+      process.env.COOLIFY_URL?.trim() || "https://folio.129.80.143.125.sslip.io";
     const bmRes = await karakeepFetch(config, "/bookmarks", {
       method: "POST",
       body: JSON.stringify({
@@ -240,7 +269,7 @@ export async function syncFolioDocToKarakeepPdf(
         assetId: asset.assetId,
         fileName: safeName,
         title: doc.title,
-        note: `folio_id:${doc.id}`,
+        note: `folio_id:${doc.id}\n${folioPublicUrl}`,
         favourited: Boolean(doc.isFavorite),
       }),
     });
