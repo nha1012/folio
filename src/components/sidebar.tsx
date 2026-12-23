@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   Archive,
+  Bookmark,
   Check,
   ChevronDown,
   ChevronRight,
@@ -397,6 +398,12 @@ export function Sidebar({
             label="Favorites"
             active={filter.type === "favorites"}
             onClick={() => onSelectFilter({ type: "favorites" })}
+          />
+          <NavRow
+            icon={Bookmark}
+            label="Bookmarks"
+            active={filter.type === "bookmarks"}
+            onClick={() => onSelectFilter({ type: "bookmarks" })}
           />
         </div>
 

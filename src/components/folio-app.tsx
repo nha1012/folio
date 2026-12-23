@@ -11,6 +11,7 @@ import {
   type SortOrder,
 } from "@/components/document-library";
 import { DocumentWorkspace } from "@/components/document-workspace";
+import { KarakeepLibrary } from "@/components/karakeep-library";
 import { ImportModal } from "@/components/import-modal";
 import { CommandPalette } from "@/components/command-palette";
 import { SettingsModal } from "@/components/settings-modal";
@@ -62,7 +63,7 @@ export function FolioApp() {
   const [importOpen, setImportOpen] = React.useState(false);
   const [commandOpen, setCommandOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
-  const [settingsTab, setSettingsTab] = React.useState<"general" | "ai" | "api" | "backup">("general");
+  const [settingsTab, setSettingsTab] = React.useState<"general" | "ai" | "karakeep" | "api" | "backup">("general");
   const [promptState, setPromptState] = React.useState<PromptState>(null);
 
   const activeWorkspace = React.useMemo(
@@ -156,7 +157,7 @@ export function FolioApp() {
 
   // Load documents when workspace, filter, sort, or viewMode changes
   const loadDocuments = React.useCallback(async () => {
-    if (!activeWorkspace) return;
+    if (!activeWorkspace || filter.type === "bookmarks") return;
     setLoadingDocs(true);
     try {
       const params = new URLSearchParams({
@@ -188,7 +189,7 @@ export function FolioApp() {
   }, [activeWorkspace, filter, sortField, sortOrder, viewMode]);
 
   React.useEffect(() => {
-    if (!activeWorkspace) return;
+    if (!activeWorkspace || filter.type === "bookmarks") return;
     let cancelled = false;
     const wsId = activeWorkspace.id;
     Promise.all([
@@ -209,7 +210,7 @@ export function FolioApp() {
   }, [activeWorkspace]);
 
   React.useEffect(() => {
-    if (!activeWorkspace) return;
+    if (!activeWorkspace || filter.type === "bookmarks") return;
     let cancelled = false;
     const params = new URLSearchParams({
       workspaceId: activeWorkspace.id,
@@ -534,6 +535,20 @@ export function FolioApp() {
             onOpenAiSettings={() => {
               setSettingsTab("ai");
               setSettingsOpen(true);
+            }}
+          />
+        ) : filter.type === "bookmarks" ? (
+          <KarakeepLibrary
+            sidebarCollapsed={sidebarCollapsed}
+            onExpandSidebar={() => setSidebarCollapsed(false)}
+            workspaceId={activeWorkspace?.id ?? null}
+            onOpenKarakeepSettings={() => {
+              setSettingsTab("karakeep");
+              setSettingsOpen(true);
+            }}
+            onConvertedToNote={async (docId) => {
+              setFilter({ type: "all" });
+              await openDocument(docId);
             }}
           />
         ) : (

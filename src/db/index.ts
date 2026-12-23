@@ -140,6 +140,13 @@ function initializeDatabase(sqlite: Database.Database) {
       updated_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS karakeep_settings (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      base_url TEXT NOT NULL DEFAULT 'https://karakeep.129.80.143.125.sslip.io',
+      api_key TEXT,
+      updated_at INTEGER NOT NULL
+    );
+
     CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
       document_id UNINDEXED,
       workspace_id UNINDEXED,

@@ -77,6 +77,7 @@ export type LibraryFilter =
   | { type: "unread" }
   | { type: "recent" }
   | { type: "favorites" }
+  | { type: "bookmarks" }
   | { type: "folder"; folderId: string }
   | { type: "tag"; tagId: string }
   | { type: "archive" }

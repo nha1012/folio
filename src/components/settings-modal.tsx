@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useTheme } from "next-themes";
 import {
+  Bookmark,
   Check,
   Copy,
   Database,
@@ -35,7 +36,7 @@ import type { ApiKeyDTO, UserDTO, WorkspaceDTO } from "@/lib/types";
 interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialTab?: "general" | "ai" | "api" | "backup";
+  initialTab?: "general" | "ai" | "karakeep" | "api" | "backup";
   user: UserDTO;
   workspace: WorkspaceDTO | null;
   onWorkspaceUpdated: (ws: WorkspaceDTO) => void;
@@ -54,7 +55,18 @@ export function SettingsModal({
   onLogout,
 }: SettingsModalProps) {
   const { theme, setTheme } = useTheme();
-  const [tab, setTab] = React.useState<"general" | "ai" | "api" | "backup">(initialTab);
+  const [tab, setTab] = React.useState<"general" | "ai" | "karakeep" | "api" | "backup">(initialTab);
+
+  // Karakeep settings
+  const [kkUrl, setKkUrl] = React.useState("https://karakeep.129.80.143.125.sslip.io");
+  const [kkHasKey, setKkHasKey] = React.useState(false);
+  const [kkKeyPreview, setKkKeyPreview] = React.useState<string | null>(null);
+  const [kkSource, setKkSource] = React.useState<"user" | "env" | "none">("none");
+  const [kkKeyInput, setKkKeyInput] = React.useState("");
+  const [savingKk, setSavingKk] = React.useState(false);
+  const [testingKk, setTestingKk] = React.useState(false);
+  const [kkMsg, setKkMsg] = React.useState<string | null>(null);
+  const [kkError, setKkError] = React.useState<string | null>(null);
 
   // AI settings
   const [aiHasKey, setAiHasKey] = React.useState(false);
@@ -107,6 +119,94 @@ export function SettingsModal({
       cancelled = true;
     };
   }, [open, tab]);
+
+  React.useEffect(() => {
+    if (!open || tab !== "karakeep") return;
+    let cancelled = false;
+    fetch("/api/karakeep/settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setKkUrl(data.baseUrl || "https://karakeep.129.80.143.125.sslip.io");
+          setKkHasKey(Boolean(data.hasKey));
+          setKkKeyPreview(data.keyPreview || null);
+          setKkSource(data.source || "none");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, tab]);
+
+  const handleSaveKarakeep = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingKk(true);
+    setKkMsg(null);
+    setKkError(null);
+    try {
+      const res = await fetch("/api/karakeep/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          baseUrl: kkUrl.trim() || undefined,
+          apiKey: kkKeyInput.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setKkError(data.error || "Failed to save Karakeep settings.");
+      } else {
+        setKkUrl(data.baseUrl);
+        setKkHasKey(Boolean(data.hasKey));
+        setKkKeyPreview(data.keyPreview || null);
+        setKkSource(data.source || "none");
+        setKkKeyInput("");
+        setKkMsg("Saved Karakeep settings.");
+      }
+    } finally {
+      setSavingKk(false);
+    }
+  };
+
+  const handleClearKarakeepKey = async () => {
+    setSavingKk(true);
+    setKkMsg(null);
+    setKkError(null);
+    try {
+      const res = await fetch("/api/karakeep/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clearApiKey: true }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setKkHasKey(Boolean(data.hasKey));
+        setKkKeyPreview(data.keyPreview || null);
+        setKkSource(data.source || "none");
+        setKkMsg("Removed Karakeep API key.");
+      }
+    } finally {
+      setSavingKk(false);
+    }
+  };
+
+  const handleTestKarakeep = async () => {
+    setTestingKk(true);
+    setKkMsg(null);
+    setKkError(null);
+    try {
+      const res = await fetch("/api/karakeep/settings", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setKkError(data.error || "Connection test failed.");
+      } else {
+        const who = data.profile?.email || data.profile?.name || "connected";
+        setKkMsg(`Connected to Karakeep (${who}).`);
+      }
+    } finally {
+      setTestingKk(false);
+    }
+  };
 
   React.useEffect(() => {
     if (!open || tab !== "ai") return;
@@ -271,6 +371,7 @@ export function SettingsModal({
               [
                 ["general", "General", Settings],
                 ["ai", "AI Assistant", Sparkles],
+                ["karakeep", "Karakeep", Bookmark],
                 ["api", "API & n8n", Key],
                 ["backup", "Backup", Database],
               ] as const
@@ -475,6 +576,96 @@ export function SettingsModal({
                   <Button type="submit" variant="default" size="sm" disabled={savingAi}>
                     {savingAi && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     Save AI settings
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {tab === "karakeep" && (
+              <form onSubmit={handleSaveKarakeep} className="space-y-4">
+                <div>
+                  <h3 className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                    Karakeep Bookmarks Integration
+                  </h3>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                    Connect your self-hosted Karakeep server to browse bookmarks and convert them into Folio notes. Create an API key in Karakeep under{" "}
+                    <span className="font-medium text-[var(--text-secondary)]">
+                      User Settings → API Keys
+                    </span>
+                    .
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-medium text-[var(--text-primary)]">
+                    Server URL
+                  </label>
+                  <Input
+                    type="url"
+                    value={kkUrl}
+                    onChange={(e) => setKkUrl(e.target.value)}
+                    placeholder="https://karakeep.129.80.143.125.sslip.io"
+                  />
+                </div>
+
+                <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-4">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[12px] font-medium text-[var(--text-primary)]">
+                      API Key
+                    </label>
+                    {kkHasKey && (
+                      <span className="font-mono text-[11px] text-emerald-500">
+                        {kkSource === "env" ? "Configured via env" : kkKeyPreview}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="password"
+                      value={kkKeyInput}
+                      onChange={(e) => setKkKeyInput(e.target.value)}
+                      placeholder={
+                        kkHasKey
+                          ? "Enter new key to replace existing..."
+                          : "ak1_..."
+                      }
+                    />
+                    {kkSource === "user" && (
+                      <Button
+                        type="button"
+                        size="md"
+                        variant="danger-ghost"
+                        disabled={savingKk}
+                        onClick={handleClearKarakeepKey}
+                        title="Remove saved key"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {kkError && (
+                  <p className="text-[12px] text-[var(--danger)]">{kkError}</p>
+                )}
+                {kkMsg && (
+                  <p className="text-[12px] text-emerald-500">{kkMsg}</p>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={testingKk || !kkHasKey}
+                    onClick={handleTestKarakeep}
+                  >
+                    {testingKk && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Test connection
+                  </Button>
+                  <Button type="submit" variant="default" size="sm" disabled={savingKk}>
+                    {savingKk && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Save Karakeep
                   </Button>
                 </div>
               </form>

@@ -175,3 +175,14 @@ export const aiSettings = sqliteTable("ai_settings", {
   geminiModel: text("gemini_model").notNull().default("gemini-3.5-flash-lite"),
   updatedAt: integer("updated_at").notNull(),
 });
+
+export const karakeepSettings = sqliteTable("karakeep_settings", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  baseUrl: text("base_url")
+    .notNull()
+    .default("https://karakeep.129.80.143.125.sslip.io"),
+  apiKey: text("api_key"),
+  updatedAt: integer("updated_at").notNull(),
+});

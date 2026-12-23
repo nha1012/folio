@@ -1,0 +1,759 @@
+"use client";
+
+import * as React from "react";
+import {
+  Archive,
+  Bookmark,
+  ExternalLink,
+  FilePlus2,
+  Globe,
+  LayoutGrid,
+  List as ListIcon,
+  Loader2,
+  PanelLeftOpen,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Sparkles,
+  Star,
+  StickyNote,
+  Trash2,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { cn, formatRelativeDate } from "@/lib/utils";
+import type {
+  KarakeepBookmark,
+  KarakeepList,
+  KarakeepTag,
+} from "@/lib/karakeep";
+
+interface KarakeepLibraryProps {
+  sidebarCollapsed: boolean;
+  onExpandSidebar: () => void;
+  workspaceId: string | null;
+  onOpenKarakeepSettings: () => void;
+  onConvertedToNote: (docId: string) => void;
+}
+
+type StatusFilter = "all" | "favourited" | "archived";
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function getHostname(url?: string): string {
+  if (!url) return "";
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+function getBookmarkTitle(bm: KarakeepBookmark): string {
+  return (
+    bm.title?.trim() ||
+    bm.content.title?.trim() ||
+    bm.content.fileName?.trim() ||
+    bm.content.url ||
+    (bm.content.text ? bm.content.text.slice(0, 72) : "Untitled bookmark")
+  );
+}
+
+function getBookmarkThumbnail(bm: KarakeepBookmark): string | null {
+  if (bm.content.imageAssetId) {
+    return `/api/karakeep/assets/${encodeURIComponent(bm.content.imageAssetId)}`;
+  }
+  if (bm.content.screenshotAssetId) {
+    return `/api/karakeep/assets/${encodeURIComponent(bm.content.screenshotAssetId)}`;
+  }
+  if (bm.content.type === "asset" && bm.content.assetType === "image" && bm.content.assetId) {
+    return `/api/karakeep/assets/${encodeURIComponent(bm.content.assetId)}`;
+  }
+  if (bm.content.imageUrl) {
+    return bm.content.imageUrl;
+  }
+  return null;
+}
+
+function buildNoteHtmlFromBookmark(bm: KarakeepBookmark): string {
+  const title = getBookmarkTitle(bm);
+  const url = bm.content.url;
+  const description = bm.content.description;
+  const summary = bm.summary;
+  const note = bm.note;
+  const rawText = bm.content.text;
+  const crawledHtml = bm.content.htmlContent;
+  const tagsHtml =
+    bm.tags?.length > 0
+      ? `<div class="tags">${bm.tags
+          .map((t) => `<span class="tag">#${escapeHtml(t.name)}</span>`)
+          .join("")}</div>`
+      : "";
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(title)}</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; line-height: 1.65; max-width: 760px; margin: 2rem auto; padding: 0 1.25rem; color: #18181b; }
+    h1 { font-size: 1.75rem; line-height: 1.25; margin-bottom: 0.5rem; }
+    .meta { font-size: 0.875rem; color: #52525b; margin-bottom: 1.25rem; }
+    .meta a { color: #4f46e5; text-decoration: none; }
+    .meta a:hover { text-decoration: underline; }
+    .tags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1.25rem; }
+    .tag { font-size: 0.75rem; background: #f4f4f5; color: #3f3f46; padding: 0.15rem 0.5rem; border-radius: 999px; }
+    .callout { background: #f8fafc; border-left: 3px solid #6366f1; padding: 0.85rem 1rem; border-radius: 6px; margin: 1rem 0; }
+    .callout-title { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #4f46e5; margin-bottom: 0.35rem; }
+    img { max-width: 100%; height: auto; border-radius: 8px; }
+    pre { overflow-x: auto; background: #f4f4f5; padding: 0.85rem; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h1>${escapeHtml(title)}</h1>
+  <div class="meta">
+    ${url ? `Source: <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">${escapeHtml(url)}</a> · ` : ""}
+    Saved from Karakeep (${new Date(bm.createdAt).toLocaleDateString()})
+  </div>
+  ${tagsHtml}
+  ${
+    summary
+      ? `<div class="callout"><div class="callout-title">AI Summary</div><p>${escapeHtml(summary)}</p></div>`
+      : ""
+  }
+  ${
+    note
+      ? `<div class="callout"><div class="callout-title">Personal Note</div><p>${escapeHtml(note)}</p></div>`
+      : ""
+  }
+  ${description && !crawledHtml ? `<p>${escapeHtml(description)}</p>` : ""}
+  ${rawText ? `<p>${escapeHtml(rawText).replace(/\n/g, "<br/>")}</p>` : ""}
+  ${crawledHtml ? `<hr /><article>${crawledHtml}</article>` : ""}
+</body>
+</html>`;
+}
+
+export function KarakeepLibrary({
+  sidebarCollapsed,
+  onExpandSidebar,
+  workspaceId,
+  onOpenKarakeepSettings,
+  onConvertedToNote,
+}: KarakeepLibraryProps) {
+  const [configured, setConfigured] = React.useState<boolean | null>(null);
+  const [baseUrl, setBaseUrl] = React.useState<string>("");
+  const [bookmarks, setBookmarks] = React.useState<KarakeepBookmark[]>([]);
+  const [nextCursor, setNextCursor] = React.useState<string | null>(null);
+  const [tags, setTags] = React.useState<KarakeepTag[]>([]);
+  const [lists, setLists] = React.useState<KarakeepList[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [loadingMore, setLoadingMore] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  // Filters & search
+  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("all");
+  const [selectedTagId, setSelectedTagId] = React.useState<string>("");
+  const [selectedListId, setSelectedListId] = React.useState<string>("");
+  const [searchInput, setSearchInput] = React.useState("");
+  const [activeQuery, setActiveQuery] = React.useState("");
+  const [viewMode, setViewMode] = React.useState<"grid" | "list">("grid");
+
+  // Quick add
+  const [quickInput, setQuickInput] = React.useState("");
+  const [adding, setAdding] = React.useState(false);
+  const [convertingId, setConvertingId] = React.useState<string | null>(null);
+
+  const fetchBookmarks = React.useCallback(
+    async (opts?: { cursor?: string; append?: boolean; includeMeta?: boolean }) => {
+      const isAppend = Boolean(opts?.append && opts?.cursor);
+      if (isAppend) setLoadingMore(true);
+      else setLoading(true);
+      setError(null);
+
+      try {
+        const params = new URLSearchParams({ limit: "30" });
+        if (opts?.includeMeta) params.set("includeMeta", "true");
+        if (opts?.cursor) params.set("cursor", opts.cursor);
+        if (activeQuery) {
+          params.set("q", activeQuery);
+        } else if (selectedTagId) {
+          params.set("tagId", selectedTagId);
+        } else if (selectedListId) {
+          params.set("listId", selectedListId);
+        } else if (statusFilter === "favourited") {
+          params.set("favourited", "true");
+        } else if (statusFilter === "archived") {
+          params.set("archived", "true");
+        } else {
+          params.set("archived", "false");
+        }
+
+        const res = await fetch(`/api/karakeep/bookmarks?${params.toString()}`);
+        const data = await res.json();
+
+        if (!res.ok) {
+          setConfigured(data.configured ?? true);
+          setError(data.error || "Failed to load bookmarks.");
+          return;
+        }
+
+        setConfigured(Boolean(data.configured));
+        if (data.baseUrl) setBaseUrl(data.baseUrl);
+        if (data.tags) setTags(data.tags);
+        if (data.lists) setLists(data.lists);
+        setNextCursor(data.nextCursor ?? null);
+        setBookmarks((prev) =>
+          isAppend ? [...prev, ...(data.bookmarks || [])] : data.bookmarks || []
+        );
+      } catch {
+        setError("Network error while contacting Folio server.");
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [activeQuery, selectedTagId, selectedListId, statusFilter]
+  );
+
+  React.useEffect(() => {
+    fetchBookmarks({ includeMeta: true });
+  }, [fetchBookmarks]);
+
+  const handleQuickAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = quickInput.trim();
+    if (!raw) return;
+    setAdding(true);
+    setError(null);
+    try {
+      const isUrl = /^https?:\/\//i.test(raw);
+      const res = await fetch("/api/karakeep/bookmarks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          isUrl ? { type: "link", url: raw } : { type: "text", text: raw }
+        ),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to save bookmark.");
+      } else {
+        setQuickInput("");
+        if (data.bookmark) {
+          setBookmarks((prev) => [data.bookmark, ...prev]);
+        } else {
+          fetchBookmarks({ includeMeta: true });
+        }
+      }
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleToggleFav = async (bm: KarakeepBookmark) => {
+    const next = !bm.favourited;
+    setBookmarks((prev) =>
+      prev.map((item) => (item.id === bm.id ? { ...item, favourited: next } : item))
+    );
+    await fetch(`/api/karakeep/bookmarks/${encodeURIComponent(bm.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ favourited: next }),
+    });
+  };
+
+  const handleToggleArchive = async (bm: KarakeepBookmark) => {
+    const next = !bm.archived;
+    setBookmarks((prev) => prev.filter((item) => item.id !== bm.id));
+    await fetch(`/api/karakeep/bookmarks/${encodeURIComponent(bm.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived: next }),
+    });
+  };
+
+  const handleDelete = async (bm: KarakeepBookmark) => {
+    setBookmarks((prev) => prev.filter((item) => item.id !== bm.id));
+    await fetch(`/api/karakeep/bookmarks/${encodeURIComponent(bm.id)}`, {
+      method: "DELETE",
+    });
+  };
+
+  const handleConvertToNote = async (bm: KarakeepBookmark) => {
+    if (!workspaceId) return;
+    setConvertingId(bm.id);
+    try {
+      // Fetch full bookmark with crawled htmlContent if available
+      let fullBm = bm;
+      const detailRes = await fetch(
+        `/api/karakeep/bookmarks/${encodeURIComponent(bm.id)}`
+      );
+      if (detailRes.ok) {
+        const detailData = await detailRes.json();
+        if (detailData.bookmark) fullBm = detailData.bookmark;
+      }
+
+      const title = getBookmarkTitle(fullBm);
+      const htmlContent = buildNoteHtmlFromBookmark(fullBm);
+      const tagNames = (fullBm.tags || []).map((t) => t.name).slice(0, 8);
+
+      const res = await fetch("/api/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId,
+          title,
+          htmlContent,
+          tagNames,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.document?.id) {
+          onConvertedToNote(data.document.id);
+        }
+      }
+    } finally {
+      setConvertingId(null);
+    }
+  };
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col bg-[var(--bg-app)]">
+      {/* Top Bar */}
+      <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4">
+        <div className="flex items-center gap-2">
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={onExpandSidebar}
+              title="Expand sidebar (⌘\)"
+              className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          )}
+          <Bookmark className="h-4 w-4 text-[var(--accent)]" />
+          <h1 className="text-[14px] font-semibold text-[var(--text-primary)]">
+            Bookmarks
+          </h1>
+          <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]">
+            Karakeep
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {baseUrl && (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => window.open(baseUrl, "_blank", "noreferrer")}
+              title="Open Karakeep web app"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Open Karakeep
+            </Button>
+          )}
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            onClick={() => fetchBookmarks({ includeMeta: true })}
+            title="Refresh"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            onClick={onOpenKarakeepSettings}
+            title="Karakeep settings"
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Not configured state */}
+      {configured === false ? (
+        <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+          <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+            <Bookmark className="h-5 w-5" />
+          </div>
+          <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+            Connect Karakeep
+          </h2>
+          <p className="mt-1 max-w-md text-[13px] text-[var(--text-secondary)]">
+            Paste your Karakeep API key in Settings to browse, search, save links, and convert bookmarks into Folio notes.
+          </p>
+          <Button
+            className="mt-4"
+            variant="default"
+            size="sm"
+            onClick={onOpenKarakeepSettings}
+          >
+            <Settings className="h-3.5 w-3.5" />
+            Configure Karakeep
+          </Button>
+        </div>
+      ) : (
+        <>
+          {/* Quick Add + Search + Filters */}
+          <div className="space-y-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <form
+                onSubmit={handleQuickAdd}
+                className="flex min-w-[260px] flex-1 items-center gap-2"
+              >
+                <Input
+                  value={quickInput}
+                  onChange={(e) => setQuickInput(e.target.value)}
+                  placeholder="Paste a URL (https://...) or quick text note to save to Karakeep..."
+                />
+                <Button
+                  type="submit"
+                  variant="default"
+                  size="sm"
+                  disabled={adding || !quickInput.trim()}
+                >
+                  {adding ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  Save
+                </Button>
+              </form>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setActiveQuery(searchInput.trim());
+                }}
+                className="relative flex w-64 items-center"
+              >
+                <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                <Input
+                  value={searchInput}
+                  onChange={(e) => {
+                    setSearchInput(e.target.value);
+                    if (!e.target.value.trim() && activeQuery) {
+                      setActiveQuery("");
+                    }
+                  }}
+                  placeholder="Search bookmarks..."
+                  className="pl-8"
+                />
+              </form>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ["all", "All"],
+                    ["favourited", "Favorites"],
+                    ["archived", "Archived"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(id);
+                      setSelectedTagId("");
+                      setSelectedListId("");
+                      setActiveQuery("");
+                      setSearchInput("");
+                    }}
+                    className={cn(
+                      "h-7 rounded-[6px] px-2.5 text-[12px] transition-colors cursor-pointer",
+                      statusFilter === id && !selectedTagId && !selectedListId && !activeQuery
+                        ? "bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]"
+                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+
+                {tags.length > 0 && (
+                  <select
+                    value={selectedTagId}
+                    onChange={(e) => {
+                      setSelectedTagId(e.target.value);
+                      setSelectedListId("");
+                      setActiveQuery("");
+                    }}
+                    className="h-7 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-input)] px-2 text-[12px] text-[var(--text-primary)]"
+                  >
+                    <option value="">All tags</option>
+                    {tags.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        #{t.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {lists.length > 0 && (
+                  <select
+                    value={selectedListId}
+                    onChange={(e) => {
+                      setSelectedListId(e.target.value);
+                      setSelectedTagId("");
+                      setActiveQuery("");
+                    }}
+                    className="h-7 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-input)] px-2 text-[12px] text-[var(--text-primary)]"
+                  >
+                    <option value="">All lists</option>
+                    {lists.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.icon} {l.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("grid")}
+                  className={cn(
+                    "flex h-6 w-6 items-center justify-center rounded-[4px] cursor-pointer",
+                    viewMode === "grid"
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm"
+                      : "text-[var(--text-muted)]"
+                  )}
+                  title="Grid view"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("list")}
+                  className={cn(
+                    "flex h-6 w-6 items-center justify-center rounded-[4px] cursor-pointer",
+                    viewMode === "list"
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm"
+                      : "text-[var(--text-muted)]"
+                  )}
+                  title="List view"
+                >
+                  <ListIcon className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Content */}
+          <div className="flex-1 overflow-y-auto p-4">
+            {error && (
+              <div className="mb-4 rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3 py-2 text-[12.5px] text-[var(--danger)]">
+                {error}
+              </div>
+            )}
+
+            {loading ? (
+              <div className="flex h-48 items-center justify-center text-[var(--text-muted)]">
+                <Loader2 className="h-5 w-5 animate-spin" />
+              </div>
+            ) : bookmarks.length === 0 ? (
+              <div className="flex h-48 flex-col items-center justify-center text-center text-[13px] text-[var(--text-muted)]">
+                No bookmarks found.
+              </div>
+            ) : (
+              <>
+                <div
+                  className={cn(
+                    viewMode === "grid"
+                      ? "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                      : "space-y-2"
+                  )}
+                >
+                  {bookmarks.map((bm) => {
+                    const title = getBookmarkTitle(bm);
+                    const thumb = getBookmarkThumbnail(bm);
+                    const host = getHostname(bm.content.url);
+                    const isConverting = convertingId === bm.id;
+
+                    return (
+                      <div
+                        key={bm.id}
+                        className={cn(
+                          "group flex flex-col overflow-hidden rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] transition-colors hover:border-[var(--border-strong)]",
+                          viewMode === "list" && "flex-row items-center gap-3 p-3"
+                        )}
+                      >
+                        {viewMode === "grid" && thumb && (
+                          <div className="relative h-36 w-full overflow-hidden bg-[var(--bg-subtle)]">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={thumb}
+                              alt={title}
+                              className="h-full w-full object-cover"
+                              loading="lazy"
+                            />
+                          </div>
+                        )}
+
+                        <div
+                          className={cn(
+                            "flex min-w-0 flex-1 flex-col justify-between gap-2",
+                            viewMode === "grid" ? "p-3" : ""
+                          )}
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                {bm.content.url ? (
+                                  <a
+                                    href={bm.content.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="line-clamp-2 text-[13.5px] font-medium text-[var(--text-primary)] hover:text-[var(--accent)]"
+                                  >
+                                    {title}
+                                  </a>
+                                ) : (
+                                  <div className="line-clamp-2 flex items-center gap-1.5 text-[13.5px] font-medium text-[var(--text-primary)]">
+                                    <StickyNote className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                                    <span>{title}</span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {host && (
+                              <div className="mt-1 flex items-center gap-1 text-[11.5px] text-[var(--text-muted)]">
+                                <Globe className="h-3 w-3 shrink-0" />
+                                <span className="truncate">{host}</span>
+                                <span>·</span>
+                                <span>
+                                  {formatRelativeDate(new Date(bm.createdAt).getTime())}
+                                </span>
+                              </div>
+                            )}
+
+                            {bm.summary ? (
+                              <p className="mt-2 line-clamp-3 text-[12px] text-[var(--text-secondary)]">
+                                <Sparkles className="mr-1 inline h-3 w-3 text-[var(--accent)]" />
+                                {bm.summary}
+                              </p>
+                            ) : bm.content.description ? (
+                              <p className="mt-2 line-clamp-2 text-[12px] text-[var(--text-secondary)]">
+                                {bm.content.description}
+                              </p>
+                            ) : bm.content.text ? (
+                              <p className="mt-2 line-clamp-3 text-[12px] text-[var(--text-secondary)]">
+                                {bm.content.text}
+                              </p>
+                            ) : null}
+
+                            {bm.tags && bm.tags.length > 0 && (
+                              <div className="mt-2 flex flex-wrap gap-1">
+                                {bm.tags.slice(0, 5).map((tag) => (
+                                  <button
+                                    key={tag.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedTagId(tag.id);
+                                      setSelectedListId("");
+                                      setActiveQuery("");
+                                    }}
+                                    className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[10.5px] text-[var(--text-secondary)] hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] cursor-pointer"
+                                  >
+                                    #{tag.name}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Card Actions */}
+                          <div className="flex items-center justify-between gap-1 border-t border-[var(--border-subtle)] pt-2">
+                            <Button
+                              size="xs"
+                              variant="secondary"
+                              disabled={isConverting || !workspaceId}
+                              onClick={() => handleConvertToNote(bm)}
+                              title="Save bookmark content as a Folio note"
+                            >
+                              {isConverting ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <FilePlus2 className="h-3 w-3" />
+                              )}
+                              Save as Note
+                            </Button>
+
+                            <div className="flex items-center gap-0.5">
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                onClick={() => handleToggleFav(bm)}
+                                title={bm.favourited ? "Unfavorite" : "Favorite"}
+                              >
+                                <Star
+                                  className={cn(
+                                    "h-3.5 w-3.5",
+                                    bm.favourited && "fill-amber-400 text-amber-400"
+                                  )}
+                                />
+                              </Button>
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                onClick={() => handleToggleArchive(bm)}
+                                title={bm.archived ? "Unarchive" : "Archive"}
+                              >
+                                <Archive className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="icon-sm"
+                                variant="danger-ghost"
+                                onClick={() => handleDelete(bm)}
+                                title="Delete bookmark"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {nextCursor && (
+                  <div className="mt-4 flex justify-center">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={loadingMore}
+                      onClick={() =>
+                        fetchBookmarks({ cursor: nextCursor, append: true })
+                      }
+                    >
+                      {loadingMore && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      )}
+                      Load more
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
