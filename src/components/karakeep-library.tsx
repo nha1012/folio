@@ -416,6 +416,7 @@ export function KarakeepLibrary({
           title,
           htmlContent,
           tagNames,
+          skipKarakeepSync: true,
         }),
       });
       if (res.ok) {

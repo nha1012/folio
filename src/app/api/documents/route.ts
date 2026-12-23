@@ -24,6 +24,7 @@ import {
   extractPlainTextFromHtml,
   TAG_COLORS,
 } from "@/lib/utils";
+import { syncFolioDocToKarakeepPdf } from "@/lib/karakeep";
 
 const createDocSchema = z.object({
   workspaceId: z.string().optional(),
@@ -35,6 +36,7 @@ const createDocSchema = z.object({
   allowExternalNetwork: z.boolean().optional(),
   tagIds: z.array(z.string()).optional(),
   tagNames: z.array(z.string().trim().min(1).max(40)).optional(),
+  skipKarakeepSync: z.boolean().optional(),
 });
 
 export async function GET(req: Request) {
@@ -243,6 +245,21 @@ export async function POST(req: Request) {
   });
 
   const tagsMap = await getTagsMapForDocuments([docId]);
+  const docTagsList = tagsMap.get(docId) ?? [];
+
+  if (
+    !parsed.data.skipKarakeepSync &&
+    htmlContent !== DEFAULT_BLANK_HTML &&
+    plainText.trim().length > 0
+  ) {
+    void syncFolioDocToKarakeepPdf(user.id, {
+      id: docId,
+      title,
+      htmlContent,
+      isFavorite: parsed.data.isFavorite ?? false,
+      tagNames: docTagsList.map((t) => t.name),
+    });
+  }
 
   return NextResponse.json(
     {

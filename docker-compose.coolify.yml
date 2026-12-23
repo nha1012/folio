@@ -24,6 +24,10 @@ services:
       - COOKIE_SECURE=${COOKIE_SECURE:-true}
       - KARAKEEP_BASE_URL=${KARAKEEP_BASE_URL:-https://karakeep.129.80.143.125.sslip.io}
       - KARAKEEP_API_KEY=${KARAKEEP_API_KEY:-}
+      - KARAKEEP_CHROME_HOST=${KARAKEEP_CHROME_HOST:-karakeep-chrome}
+    networks:
+      - default
+      - coolify
     volumes:
       - folio_data:/data
     healthcheck:
@@ -68,3 +72,7 @@ services:
 volumes:
   folio_data:
     driver: local
+
+networks:
+  coolify:
+    external: true

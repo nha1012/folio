@@ -1,3 +1,4 @@
+import dns from "node:dns/promises";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { karakeepSettings } from "@/db/schema";
@@ -105,4 +106,158 @@ export async function karakeepFetch(
     headers,
     cache: "no-store",
   });
+}
+
+async function renderHtmlToPdfBuffer(html: string): Promise<Buffer> {
+  const chromeHost = process.env.KARAKEEP_CHROME_HOST?.trim() || "karakeep-chrome";
+  const chromePort = process.env.KARAKEEP_CHROME_PORT?.trim() || "9222";
+  const { address: chromeIp } = await dns.lookup(chromeHost);
+
+  const target = (await fetch(
+    `http://${chromeIp}:${chromePort}/json/new?about:blank`,
+    { method: "PUT" }
+  ).then((r) => r.json())) as { id: string; webSocketDebuggerUrl: string };
+
+  const wsUrl = target.webSocketDebuggerUrl
+    .replace("127.0.0.1:9223", `${chromeIp}:${chromePort}`)
+    .replace("localhost:9223", `${chromeIp}:${chromePort}`)
+    .replace("127.0.0.1:9222", `${chromeIp}:${chromePort}`);
+
+  try {
+    const pdfBase64 = await new Promise<string>((resolve, reject) => {
+      const ws = new WebSocket(wsUrl);
+      let msgId = 0;
+      const pending = new Map<
+        number,
+        { res: (v: unknown) => void; rej: (e: Error) => void }
+      >();
+
+      const send = (method: string, params: Record<string, unknown> = {}) =>
+        new Promise<unknown>((res, rej) => {
+          const id = ++msgId;
+          pending.set(id, { res, rej });
+          ws.send(JSON.stringify({ id, method, params }));
+        });
+
+      const timer = setTimeout(() => {
+        ws.close();
+        reject(new Error("Chrome CDP timeout"));
+      }, 25000);
+
+      ws.addEventListener("message", (ev) => {
+        const msg = JSON.parse(String(ev.data)) as {
+          id?: number;
+          error?: { message?: string };
+          result?: unknown;
+        };
+        if (msg.id && pending.has(msg.id)) {
+          const { res, rej } = pending.get(msg.id)!;
+          pending.delete(msg.id);
+          if (msg.error) rej(new Error(msg.error.message || "CDP error"));
+          else res(msg.result);
+        }
+      });
+
+      ws.addEventListener("error", () => {
+        clearTimeout(timer);
+        reject(new Error("Chrome CDP WebSocket error"));
+      });
+
+      ws.addEventListener("open", async () => {
+        try {
+          await send("Page.enable");
+          const frameResult = (await send("Page.getFrameTree")) as {
+            frameTree: { frame: { id: string } };
+          };
+          await send("Page.setDocumentContent", {
+            frameId: frameResult.frameTree.frame.id,
+            html,
+          });
+          await new Promise((r) => setTimeout(r, 450));
+          const pdf = (await send("Page.printToPDF", {
+            printBackground: true,
+            preferCSSPageSize: true,
+            marginTop: 0.4,
+            marginBottom: 0.4,
+            marginLeft: 0.4,
+            marginRight: 0.4,
+          })) as { data: string };
+          clearTimeout(timer);
+          ws.close();
+          resolve(pdf.data);
+        } catch (err) {
+          clearTimeout(timer);
+          ws.close();
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
+    });
+
+    return Buffer.from(pdfBase64, "base64");
+  } finally {
+    await fetch(`http://${chromeIp}:${chromePort}/json/close/${target.id}`).catch(
+      () => {}
+    );
+  }
+}
+
+export async function syncFolioDocToKarakeepPdf(
+  userId: string,
+  doc: {
+    id: string;
+    title: string;
+    htmlContent: string;
+    isFavorite?: boolean;
+    tagNames?: string[];
+  }
+): Promise<void> {
+  try {
+    const config = await getKarakeepConfig(userId);
+    if (!config.apiKey) return;
+
+    const pdfBuf = await renderHtmlToPdfBuffer(doc.htmlContent);
+    const safeName =
+      (doc.title || "note").replace(/[/\\?%*:|"<>]/g, "-").slice(0, 80) + ".pdf";
+
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array(pdfBuf)], { type: "application/pdf" }), safeName);
+
+    const assetRes = await fetch(`${config.baseUrl}/api/v1/assets`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${config.apiKey}` },
+      body: form,
+      cache: "no-store",
+    });
+    if (!assetRes.ok) return;
+    const asset = (await assetRes.json()) as { assetId?: string };
+    if (!asset.assetId) return;
+
+    const bmRes = await karakeepFetch(config, "/bookmarks", {
+      method: "POST",
+      body: JSON.stringify({
+        type: "asset",
+        assetType: "pdf",
+        assetId: asset.assetId,
+        fileName: safeName,
+        title: doc.title,
+        note: `folio_id:${doc.id}`,
+        favourited: Boolean(doc.isFavorite),
+      }),
+    });
+    if (!bmRes.ok) return;
+    const created = (await bmRes.json()) as { id?: string };
+
+    const allTags = Array.from(new Set(["folio", ...(doc.tagNames || [])]))
+      .map((n) => n.trim())
+      .filter(Boolean);
+
+    if (created.id && allTags.length > 0) {
+      await karakeepFetch(config, `/bookmarks/${encodeURIComponent(created.id)}/tags`, {
+        method: "POST",
+        body: JSON.stringify({ tags: allTags.map((tagName) => ({ tagName })) }),
+      });
+    }
+  } catch (err) {
+    console.error("[karakeep-sync] Failed to sync PDF:", err);
+  }
 }
