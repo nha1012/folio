@@ -111,7 +111,7 @@ export async function karakeepFetch(
 async function renderHtmlToPdfBuffer(html: string): Promise<Buffer> {
   const chromeHost = process.env.KARAKEEP_CHROME_HOST?.trim() || "karakeep-chrome";
   const chromePort = process.env.KARAKEEP_CHROME_PORT?.trim() || "9222";
-  const { address: chromeIp } = await dns.lookup(chromeHost);
+  const { address: chromeIp } = await dns.lookup(chromeHost, { family: 4 });
 
   const target = (await fetch(
     `http://${chromeIp}:${chromePort}/json/new?about:blank`,
