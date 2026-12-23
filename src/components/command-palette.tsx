@@ -5,6 +5,7 @@ import { Command } from "cmdk";
 import { useTheme } from "next-themes";
 import {
   Archive,
+  Bookmark,
   Clock,
   FileCode2,
   FileText,
@@ -178,6 +179,12 @@ export function CommandPalette({
               <CommandItem onSelect={() => run(onOpenSettings)}>
                 <Settings className="h-4 w-4 text-[var(--text-muted)]" />
                 <span>Open Settings & API keys</span>
+              </CommandItem>
+              <CommandItem
+                onSelect={() => run(() => onSelectFilter({ type: "bookmarks" }))}
+              >
+                <Bookmark className="h-4 w-4 text-[var(--accent)]" />
+                <span>Open Bookmarks (Karakeep)</span>
               </CommandItem>
             </Command.Group>
 

@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   Archive,
   Bookmark,
+  Check,
   ExternalLink,
   FilePlus2,
   Globe,
@@ -19,9 +20,15 @@ import {
   Star,
   StickyNote,
   Trash2,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn, formatRelativeDate } from "@/lib/utils";
 import type {
   KarakeepBookmark,
@@ -73,7 +80,11 @@ function getBookmarkThumbnail(bm: KarakeepBookmark): string | null {
   if (bm.content.screenshotAssetId) {
     return `/api/karakeep/assets/${encodeURIComponent(bm.content.screenshotAssetId)}`;
   }
-  if (bm.content.type === "asset" && bm.content.assetType === "image" && bm.content.assetId) {
+  if (
+    bm.content.type === "asset" &&
+    bm.content.assetType === "image" &&
+    bm.content.assetId
+  ) {
     return `/api/karakeep/assets/${encodeURIComponent(bm.content.assetId)}`;
   }
   if (bm.content.imageUrl) {
@@ -166,9 +177,18 @@ export function KarakeepLibrary({
   const [viewMode, setViewMode] = React.useState<"grid" | "list">("grid");
 
   // Quick add
+  const [showAddBar, setShowAddBar] = React.useState(false);
   const [quickInput, setQuickInput] = React.useState("");
   const [adding, setAdding] = React.useState(false);
+  const [crawlingIds, setCrawlingIds] = React.useState<Set<string>>(() => new Set());
   const [convertingId, setConvertingId] = React.useState<string | null>(null);
+
+  // Reader modal
+  const [readerBm, setReaderBm] = React.useState<KarakeepBookmark | null>(null);
+  const [loadingReader, setLoadingReader] = React.useState(false);
+  const [noteDraft, setNoteDraft] = React.useState("");
+  const [savingNote, setSavingNote] = React.useState(false);
+  const [noteSaved, setNoteSaved] = React.useState(false);
 
   const fetchBookmarks = React.useCallback(
     async (opts?: { cursor?: string; append?: boolean; includeMeta?: boolean }) => {
@@ -226,6 +246,33 @@ export function KarakeepLibrary({
     fetchBookmarks({ includeMeta: true });
   }, [fetchBookmarks]);
 
+  const pollBookmarkRefresh = React.useCallback((id: string) => {
+    setCrawlingIds((prev) => new Set(prev).add(id));
+    const refreshOnce = async (isFinal: boolean) => {
+      try {
+        const res = await fetch(`/api/karakeep/bookmarks/${encodeURIComponent(id)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.bookmark) {
+            setBookmarks((prev) =>
+              prev.map((item) => (item.id === id ? data.bookmark : item))
+            );
+          }
+        }
+      } finally {
+        if (isFinal) {
+          setCrawlingIds((prev) => {
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
+        }
+      }
+    };
+    setTimeout(() => refreshOnce(false), 4000);
+    setTimeout(() => refreshOnce(true), 9000);
+  }, []);
+
   const handleQuickAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     const raw = quickInput.trim();
@@ -246,8 +293,12 @@ export function KarakeepLibrary({
         setError(data.error || "Failed to save bookmark.");
       } else {
         setQuickInput("");
+        setShowAddBar(false);
         if (data.bookmark) {
           setBookmarks((prev) => [data.bookmark, ...prev]);
+          if (isUrl && data.bookmark.id) {
+            pollBookmarkRefresh(data.bookmark.id);
+          }
         } else {
           fetchBookmarks({ includeMeta: true });
         }
@@ -257,11 +308,61 @@ export function KarakeepLibrary({
     }
   };
 
+  const openReader = async (bm: KarakeepBookmark) => {
+    setReaderBm(bm);
+    setNoteDraft(bm.note || "");
+    setNoteSaved(false);
+    setLoadingReader(true);
+    try {
+      const res = await fetch(`/api/karakeep/bookmarks/${encodeURIComponent(bm.id)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.bookmark) {
+          setReaderBm(data.bookmark);
+          setNoteDraft(data.bookmark.note || "");
+        }
+      }
+    } finally {
+      setLoadingReader(false);
+    }
+  };
+
+  const handleSaveNote = async () => {
+    if (!readerBm) return;
+    setSavingNote(true);
+    setNoteSaved(false);
+    try {
+      const res = await fetch(
+        `/api/karakeep/bookmarks/${encodeURIComponent(readerBm.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note: noteDraft }),
+        }
+      );
+      if (res.ok) {
+        setReaderBm((prev) => (prev ? { ...prev, note: noteDraft } : null));
+        setBookmarks((prev) =>
+          prev.map((item) =>
+            item.id === readerBm.id ? { ...item, note: noteDraft } : item
+          )
+        );
+        setNoteSaved(true);
+        setTimeout(() => setNoteSaved(false), 1800);
+      }
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
   const handleToggleFav = async (bm: KarakeepBookmark) => {
     const next = !bm.favourited;
     setBookmarks((prev) =>
       prev.map((item) => (item.id === bm.id ? { ...item, favourited: next } : item))
     );
+    if (readerBm?.id === bm.id) {
+      setReaderBm((prev) => (prev ? { ...prev, favourited: next } : null));
+    }
     await fetch(`/api/karakeep/bookmarks/${encodeURIComponent(bm.id)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -272,6 +373,7 @@ export function KarakeepLibrary({
   const handleToggleArchive = async (bm: KarakeepBookmark) => {
     const next = !bm.archived;
     setBookmarks((prev) => prev.filter((item) => item.id !== bm.id));
+    if (readerBm?.id === bm.id) setReaderBm(null);
     await fetch(`/api/karakeep/bookmarks/${encodeURIComponent(bm.id)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -281,6 +383,7 @@ export function KarakeepLibrary({
 
   const handleDelete = async (bm: KarakeepBookmark) => {
     setBookmarks((prev) => prev.filter((item) => item.id !== bm.id));
+    if (readerBm?.id === bm.id) setReaderBm(null);
     await fetch(`/api/karakeep/bookmarks/${encodeURIComponent(bm.id)}`, {
       method: "DELETE",
     });
@@ -290,14 +393,15 @@ export function KarakeepLibrary({
     if (!workspaceId) return;
     setConvertingId(bm.id);
     try {
-      // Fetch full bookmark with crawled htmlContent if available
       let fullBm = bm;
-      const detailRes = await fetch(
-        `/api/karakeep/bookmarks/${encodeURIComponent(bm.id)}`
-      );
-      if (detailRes.ok) {
-        const detailData = await detailRes.json();
-        if (detailData.bookmark) fullBm = detailData.bookmark;
+      if (!bm.content.htmlContent) {
+        const detailRes = await fetch(
+          `/api/karakeep/bookmarks/${encodeURIComponent(bm.id)}`
+        );
+        if (detailRes.ok) {
+          const detailData = await detailRes.json();
+          if (detailData.bookmark) fullBm = detailData.bookmark;
+        }
       }
 
       const title = getBookmarkTitle(fullBm);
@@ -317,6 +421,7 @@ export function KarakeepLibrary({
       if (res.ok) {
         const data = await res.json();
         if (data.document?.id) {
+          setReaderBm(null);
           onConvertedToNote(data.document.id);
         }
       }
@@ -327,38 +432,72 @@ export function KarakeepLibrary({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-[var(--bg-app)]">
-      {/* Top Bar */}
-      <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4">
-        <div className="flex items-center gap-2">
+      {/* Compact Top Bar */}
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4">
+        <div className="flex min-w-0 items-center gap-2">
           {sidebarCollapsed && (
             <button
               type="button"
               onClick={onExpandSidebar}
               title="Expand sidebar (⌘\)"
-              className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <PanelLeftOpen className="h-4 w-4" />
             </button>
           )}
-          <Bookmark className="h-4 w-4 text-[var(--accent)]" />
-          <h1 className="text-[14px] font-semibold text-[var(--text-primary)]">
+          <Bookmark className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+          <h1 className="truncate text-[14px] font-semibold text-[var(--text-primary)]">
             Bookmarks
           </h1>
-          <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]">
-            Karakeep
-          </span>
         </div>
 
         <div className="flex items-center gap-1.5">
+          {configured && (
+            <>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setActiveQuery(searchInput.trim());
+                }}
+                className="relative hidden sm:flex w-52 items-center"
+              >
+                <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                <Input
+                  value={searchInput}
+                  onChange={(e) => {
+                    setSearchInput(e.target.value);
+                    if (!e.target.value.trim() && activeQuery) {
+                      setActiveQuery("");
+                    }
+                  }}
+                  placeholder="Search..."
+                  className="h-7 pl-8 text-[12px]"
+                />
+              </form>
+
+              <Button
+                size="xs"
+                variant={showAddBar ? "secondary" : "default"}
+                onClick={() => setShowAddBar((v) => !v)}
+              >
+                {showAddBar ? (
+                  <X className="h-3.5 w-3.5" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
+                Add
+              </Button>
+            </>
+          )}
+
           {baseUrl && (
             <Button
-              size="xs"
+              size="icon-sm"
               variant="ghost"
               onClick={() => window.open(baseUrl, "_blank", "noreferrer")}
               title="Open Karakeep web app"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              Open Karakeep
             </Button>
           )}
           <Button
@@ -404,152 +543,135 @@ export function KarakeepLibrary({
         </div>
       ) : (
         <>
-          {/* Quick Add + Search + Filters */}
-          <div className="space-y-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 px-4 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <form
-                onSubmit={handleQuickAdd}
-                className="flex min-w-[260px] flex-1 items-center gap-2"
+          {/* Collapsible Quick Add Bar */}
+          {showAddBar && (
+            <form
+              onSubmit={handleQuickAdd}
+              className="flex items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5"
+            >
+              <Input
+                autoFocus
+                value={quickInput}
+                onChange={(e) => setQuickInput(e.target.value)}
+                placeholder="Paste URL (https://...) or quick text note..."
+                className="h-8 text-[12.5px]"
+              />
+              <Button
+                type="submit"
+                variant="default"
+                size="sm"
+                disabled={adding || !quickInput.trim()}
               >
-                <Input
-                  value={quickInput}
-                  onChange={(e) => setQuickInput(e.target.value)}
-                  placeholder="Paste a URL (https://...) or quick text note to save to Karakeep..."
-                />
-                <Button
-                  type="submit"
-                  variant="default"
-                  size="sm"
-                  disabled={adding || !quickInput.trim()}
-                >
-                  {adding ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Plus className="h-3.5 w-3.5" />
-                  )}
-                  Save
-                </Button>
-              </form>
+                {adding ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
+                Save
+              </Button>
+            </form>
+          )}
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setActiveQuery(searchInput.trim());
-                }}
-                className="relative flex w-64 items-center"
-              >
-                <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
-                <Input
-                  value={searchInput}
-                  onChange={(e) => {
-                    setSearchInput(e.target.value);
-                    if (!e.target.value.trim() && activeQuery) {
-                      setActiveQuery("");
-                    }
+          {/* Filter Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ["all", "All"],
+                  ["favourited", "Favorites"],
+                  ["archived", "Archived"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(id);
+                    setSelectedTagId("");
+                    setSelectedListId("");
+                    setActiveQuery("");
+                    setSearchInput("");
                   }}
-                  placeholder="Search bookmarks..."
-                  className="pl-8"
-                />
-              </form>
+                  className={cn(
+                    "h-7 rounded-[6px] px-2.5 text-[12px] transition-colors cursor-pointer",
+                    statusFilter === id &&
+                      !selectedTagId &&
+                      !selectedListId &&
+                      !activeQuery
+                      ? "bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+
+              {tags.length > 0 && (
+                <select
+                  value={selectedTagId}
+                  onChange={(e) => {
+                    setSelectedTagId(e.target.value);
+                    setSelectedListId("");
+                    setActiveQuery("");
+                  }}
+                  className="h-7 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-input)] px-2 text-[12px] text-[var(--text-primary)]"
+                >
+                  <option value="">All tags</option>
+                  {tags.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      #{t.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {lists.length > 0 && (
+                <select
+                  value={selectedListId}
+                  onChange={(e) => {
+                    setSelectedListId(e.target.value);
+                    setSelectedTagId("");
+                    setActiveQuery("");
+                  }}
+                  className="h-7 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-input)] px-2 text-[12px] text-[var(--text-primary)]"
+                >
+                  <option value="">All lists</option>
+                  {lists.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.icon} {l.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    ["all", "All"],
-                    ["favourited", "Favorites"],
-                    ["archived", "Archived"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => {
-                      setStatusFilter(id);
-                      setSelectedTagId("");
-                      setSelectedListId("");
-                      setActiveQuery("");
-                      setSearchInput("");
-                    }}
-                    className={cn(
-                      "h-7 rounded-[6px] px-2.5 text-[12px] transition-colors cursor-pointer",
-                      statusFilter === id && !selectedTagId && !selectedListId && !activeQuery
-                        ? "bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]"
-                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-
-                {tags.length > 0 && (
-                  <select
-                    value={selectedTagId}
-                    onChange={(e) => {
-                      setSelectedTagId(e.target.value);
-                      setSelectedListId("");
-                      setActiveQuery("");
-                    }}
-                    className="h-7 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-input)] px-2 text-[12px] text-[var(--text-primary)]"
-                  >
-                    <option value="">All tags</option>
-                    {tags.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        #{t.name}
-                      </option>
-                    ))}
-                  </select>
+            <div className="flex items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode("grid")}
+                className={cn(
+                  "flex h-6 w-6 items-center justify-center rounded-[4px] cursor-pointer",
+                  viewMode === "grid"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm"
+                    : "text-[var(--text-muted)]"
                 )}
-
-                {lists.length > 0 && (
-                  <select
-                    value={selectedListId}
-                    onChange={(e) => {
-                      setSelectedListId(e.target.value);
-                      setSelectedTagId("");
-                      setActiveQuery("");
-                    }}
-                    className="h-7 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-input)] px-2 text-[12px] text-[var(--text-primary)]"
-                  >
-                    <option value="">All lists</option>
-                    {lists.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.icon} {l.name}
-                      </option>
-                    ))}
-                  </select>
+                title="Grid view"
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                className={cn(
+                  "flex h-6 w-6 items-center justify-center rounded-[4px] cursor-pointer",
+                  viewMode === "list"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm"
+                    : "text-[var(--text-muted)]"
                 )}
-              </div>
-
-              <div className="flex items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("grid")}
-                  className={cn(
-                    "flex h-6 w-6 items-center justify-center rounded-[4px] cursor-pointer",
-                    viewMode === "grid"
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm"
-                      : "text-[var(--text-muted)]"
-                  )}
-                  title="Grid view"
-                >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("list")}
-                  className={cn(
-                    "flex h-6 w-6 items-center justify-center rounded-[4px] cursor-pointer",
-                    viewMode === "list"
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm"
-                      : "text-[var(--text-muted)]"
-                  )}
-                  title="List view"
-                >
-                  <ListIcon className="h-3.5 w-3.5" />
-                </button>
-              </div>
+                title="List view"
+              >
+                <ListIcon className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
 
@@ -583,12 +705,14 @@ export function KarakeepLibrary({
                     const thumb = getBookmarkThumbnail(bm);
                     const host = getHostname(bm.content.url);
                     const isConverting = convertingId === bm.id;
+                    const isCrawling = crawlingIds.has(bm.id);
 
                     return (
                       <div
                         key={bm.id}
+                        onClick={() => openReader(bm)}
                         className={cn(
-                          "group flex flex-col overflow-hidden rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] transition-colors hover:border-[var(--border-strong)]",
+                          "group flex cursor-pointer flex-col overflow-hidden rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] transition-colors hover:border-[var(--border-strong)]",
                           viewMode === "list" && "flex-row items-center gap-3 p-3"
                         )}
                       >
@@ -598,7 +722,7 @@ export function KarakeepLibrary({
                             <img
                               src={thumb}
                               alt={title}
-                              className="h-full w-full object-cover"
+                              className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
                               loading="lazy"
                             />
                           </div>
@@ -613,22 +737,19 @@ export function KarakeepLibrary({
                           <div>
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0 flex-1">
-                                {bm.content.url ? (
-                                  <a
-                                    href={bm.content.url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="line-clamp-2 text-[13.5px] font-medium text-[var(--text-primary)] hover:text-[var(--accent)]"
-                                  >
-                                    {title}
-                                  </a>
-                                ) : (
-                                  <div className="line-clamp-2 flex items-center gap-1.5 text-[13.5px] font-medium text-[var(--text-primary)]">
+                                <div className="line-clamp-2 flex items-center gap-1.5 text-[13.5px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent)]">
+                                  {!bm.content.url && (
                                     <StickyNote className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-                                    <span>{title}</span>
-                                  </div>
-                                )}
+                                  )}
+                                  <span>{title}</span>
+                                </div>
                               </div>
+                              {isCrawling && (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] text-[var(--accent)]">
+                                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                  Crawling
+                                </span>
+                              )}
                             </div>
 
                             {host && (
@@ -637,7 +758,9 @@ export function KarakeepLibrary({
                                 <span className="truncate">{host}</span>
                                 <span>·</span>
                                 <span>
-                                  {formatRelativeDate(new Date(bm.createdAt).getTime())}
+                                  {formatRelativeDate(
+                                    new Date(bm.createdAt).getTime()
+                                  )}
                                 </span>
                               </div>
                             )}
@@ -663,7 +786,8 @@ export function KarakeepLibrary({
                                   <button
                                     key={tag.id}
                                     type="button"
-                                    onClick={() => {
+                                    onClick={(e) => {
+                                      e.stopPropagation();
                                       setSelectedTagId(tag.id);
                                       setSelectedListId("");
                                       setActiveQuery("");
@@ -678,7 +802,10 @@ export function KarakeepLibrary({
                           </div>
 
                           {/* Card Actions */}
-                          <div className="flex items-center justify-between gap-1 border-t border-[var(--border-subtle)] pt-2">
+                          <div
+                            className="flex items-center justify-between gap-1 border-t border-[var(--border-subtle)] pt-2"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <Button
                               size="xs"
                               variant="secondary"
@@ -695,6 +822,18 @@ export function KarakeepLibrary({
                             </Button>
 
                             <div className="flex items-center gap-0.5">
+                              {bm.content.url && (
+                                <Button
+                                  size="icon-sm"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    window.open(bm.content.url, "_blank", "noreferrer")
+                                  }
+                                  title="Open original URL"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
                               <Button
                                 size="icon-sm"
                                 variant="ghost"
@@ -754,6 +893,153 @@ export function KarakeepLibrary({
           </div>
         </>
       )}
+
+      {/* Reader / Preview Dialog */}
+      <Dialog
+        open={readerBm !== null}
+        onOpenChange={(open) => {
+          if (!open) setReaderBm(null);
+        }}
+      >
+        <DialogContent className="flex max-h-[86vh] max-w-[760px] flex-col overflow-hidden p-0">
+          <DialogTitle className="sr-only">
+            {readerBm ? getBookmarkTitle(readerBm) : "Bookmark Reader"}
+          </DialogTitle>
+          {readerBm && (
+            <>
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3 pr-10">
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-[14.5px] font-semibold text-[var(--text-primary)]">
+                    {getBookmarkTitle(readerBm)}
+                  </h2>
+                  {readerBm.content.url && (
+                    <a
+                      href={readerBm.content.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[11.5px] text-[var(--accent)] hover:underline"
+                    >
+                      <Globe className="h-3 w-3" />
+                      {getHostname(readerBm.content.url)}
+                      <ExternalLink className="h-2.5 w-2.5" />
+                    </a>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    size="xs"
+                    variant="default"
+                    disabled={convertingId === readerBm.id || !workspaceId}
+                    onClick={() => handleConvertToNote(readerBm)}
+                  >
+                    {convertingId === readerBm.id ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <FilePlus2 className="h-3 w-3" />
+                    )}
+                    Save as Note
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    onClick={() => handleToggleFav(readerBm)}
+                  >
+                    <Star
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        readerBm.favourited && "fill-amber-400 text-amber-400"
+                      )}
+                    />
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    onClick={() => handleToggleArchive(readerBm)}
+                  >
+                    <Archive className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex-1 space-y-4 overflow-y-auto p-5">
+                {getBookmarkThumbnail(readerBm) && (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={getBookmarkThumbnail(readerBm)!}
+                    alt={getBookmarkTitle(readerBm)}
+                    className="max-h-64 w-full rounded-[8px] object-cover"
+                  />
+                )}
+
+                {readerBm.summary && (
+                  <div className="rounded-[8px] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3 text-[12.5px] text-[var(--text-primary)]">
+                    <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--accent)]">
+                      <Sparkles className="h-3 w-3" />
+                      AI Summary
+                    </div>
+                    <p className="leading-relaxed">{readerBm.summary}</p>
+                  </div>
+                )}
+
+                {/* Inline Personal Note */}
+                <div className="space-y-1.5 rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11.5px] font-medium text-[var(--text-secondary)]">
+                      Personal Note
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {noteSaved && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-emerald-500">
+                          <Check className="h-3 w-3" /> Saved
+                        </span>
+                      )}
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        disabled={savingNote || noteDraft === (readerBm.note || "")}
+                        onClick={handleSaveNote}
+                      >
+                        {savingNote ? "Saving..." : "Save note"}
+                      </Button>
+                    </div>
+                  </div>
+                  <textarea
+                    value={noteDraft}
+                    onChange={(e) => setNoteDraft(e.target.value)}
+                    rows={2}
+                    placeholder="Add a quick note about this bookmark..."
+                    className="w-full resize-y rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2 text-[12.5px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+
+                {/* Crawled content or description */}
+                {loadingReader ? (
+                  <div className="flex items-center gap-2 py-6 text-[12.5px] text-[var(--text-muted)]">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Loading reader content...
+                  </div>
+                ) : readerBm.content.htmlContent ? (
+                  <div
+                    className="prose prose-sm max-w-none text-[13.5px] leading-relaxed text-[var(--text-primary)] [&_a]:text-[var(--accent)] [&_img]:max-w-full [&_img]:rounded-md [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-[var(--bg-subtle)] [&_pre]:p-3"
+                    dangerouslySetInnerHTML={{
+                      __html: readerBm.content.htmlContent,
+                    }}
+                  />
+                ) : readerBm.content.text ? (
+                  <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed text-[var(--text-primary)]">
+                    {readerBm.content.text}
+                  </p>
+                ) : readerBm.content.description ? (
+                  <p className="text-[13.5px] leading-relaxed text-[var(--text-secondary)]">
+                    {readerBm.content.description}
+                  </p>
+                ) : null}
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
